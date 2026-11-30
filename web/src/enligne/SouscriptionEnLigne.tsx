@@ -121,6 +121,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
   return (<>
     {!!espace?.polices.length && <MesCartes />}
     {!!espace?.polices.length && <MaConsommation />}
+    {!!espace?.polices.length && <MesOrdonnances />}
     {!!espace?.polices.length && <section className="el-carte"><h2>Mes contrats</h2>{espace.polices.map(p => <div key={p.id} className="el-ligne"><b className="code">{p.numero}</b><span>{p.produit}</span><span className="doux">échéance {date(p.echeance)}</span></div>)}</section>}
     <section className="el-carte"><h2>Formule</h2>
       <div className="el-formules">{offre.formules.map(f => <button key={f.id} className={`el-formule${choix === f.id ? ' choisie' : ''}`} onClick={() => setChoix(f.id)}>
@@ -302,5 +303,24 @@ function MaConsommation() {
   useEffect(() => { void api<SoldesPersonne[]>('GET', '/public/en-ligne/consommation', undefined, session?.jeton).then(setL).catch(() => setL([])); }, [session?.jeton]);
   if (!l?.length) return null;
   return <section className="el-carte"><h2>Ma consommation</h2>{l.map(p => <SoldesVue key={p.id} p={p} />)}</section>;
+}
+
+/** § 9.7 étape 5 : ordonnances et bons transmis à l'espace assuré, servis dans tout le réseau. */
+function MesOrdonnances() {
+  const session = lire();
+  const [l, setL] = useState<{ id: string; nom: string; ordonnances: { id: string; numero: string; valide_jusqu_au: string; prescripteur: string; structure: string; lignes: { id: string; denomination: string; posologie: string; quantite_prescrite: number; quantite_servie: number }[] }[];
+    bons: { id: string; numero: string; valide_jusqu_au: string; prescripteur: string; actes: { acteCode: string; libelle: string }[]; realises: string[] }[] }[] | null>(null);
+  useEffect(() => { void api<typeof l>('GET', '/public/en-ligne/prescriptions', undefined, session?.jeton).then(setL).catch(() => setL([])); }, [session?.jeton]);
+  if (!l?.length) return null;
+  const fr = (d: string) => d.split('-').reverse().join('/');
+  return <section className="el-carte"><h2>Mes ordonnances et bons d'examens</h2>
+    {l.map(p => <div key={p.id}><h3>{p.nom}</h3>
+      {p.ordonnances.map(o => <div key={o.id} className="el-prescription"><b>Ordonnance {o.numero}</b> · {o.prescripteur}, {o.structure} · valable jusqu'au {fr(o.valide_jusqu_au)}
+        <ul>{o.lignes.map(x => <li key={x.id}>{x.denomination} – {x.posologie} ({x.quantite_servie}/{x.quantite_prescrite} servi)</li>)}</ul></div>)}
+      {p.bons.map(b => <div key={b.id} className="el-prescription"><b>Bon {b.numero}</b> · {b.prescripteur} · valable jusqu'au {fr(b.valide_jusqu_au)}
+        <ul>{b.actes.map(x => <li key={x.acteCode}>{x.libelle}{b.realises.includes(x.acteCode) ? ' – réalisé' : ''}</li>)}</ul></div>)}
+    </div>)}
+    <p className="doux">Présentez votre carte dans toute pharmacie ou tout laboratoire du réseau : le professionnel voit vos prescriptions en cours de validité.</p>
+  </section>;
 }
 

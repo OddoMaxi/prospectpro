@@ -31,29 +31,30 @@ import { leverAlerte } from '../conformite/alertes.js';
 import { destinataire, etat, lireCarte, verifierCarte } from './cartes.js';
 import { consommer, evaluerDroits, liberer, reserver, soldes, type Evaluation, type Reservation } from './droits.js';
 import { tarifEnVigueur } from './prestataires.js';
+import { annulerDispensation } from './ordonnances.js';
 
 const OBJET_CODE = 'OUVERTURE_PEC';
 const hacher = (code: string, prestataireId: string, sel: string) => createHash('sha256').update(`${sel}:${prestataireId}:${code}`).digest('hex');
 const masque = (t: string) => `${t.slice(0, 4)}•••${t.slice(-2)}`;
 
-export type TypeAccord = 'ACTE' | 'HOSPITALISATION' | 'PROLONGATION' | 'ECART_DEVIS' | 'ACCIDENT' | 'URGENCE';
+export type TypeAccord = 'ACTE' | 'HOSPITALISATION' | 'PROLONGATION' | 'ECART_DEVIS' | 'ACCIDENT' | 'URGENCE' | 'TRAITEMENT_LONG';
 export const LIBELLES_ACCORD: Record<TypeAccord, string> = {
   ACTE: 'Acte soumis à accord préalable', HOSPITALISATION: 'Hospitalisation', PROLONGATION: 'Prolongation d\'hospitalisation',
-  ECART_DEVIS: 'Écart entre la facture et le devis', ACCIDENT: 'Qualification « accident » sans déclaration rattachée', URGENCE: 'Prise en charge d\'urgence à confirmer',
+  ECART_DEVIS: 'Écart entre la facture et le devis', ACCIDENT: 'Qualification « accident » sans déclaration rattachée', URGENCE: 'Prise en charge d\'urgence à confirmer', TRAITEMENT_LONG: 'Traitement de longue durée',
 };
 
-interface Professionnel { utilisateurId: string; prestataireId: string; prestataire: string; profession: string; specialite: string | null }
-interface Pec {
+export interface Professionnel { utilisateurId: string; prestataireId: string; prestataire: string; profession: string; specialite: string | null }
+export interface Pec {
   id: string; numero: string; type: string; statut: string; carte_assure_id: string; police_assure_id: string; prestataire_id: string; ouverte_le: string;
   code_assure_verifie: boolean; confirmee_le: string | null; provisoire_jusqu_au: string | null; qualification_accident: boolean; accident_statut: string | null; sinistre_id: string | null;
 }
 interface Acte {
   id: string; acte_code: string; garantie_id: string; statut: string; montant: string; part_compagnie: string; ticket_moderateur: string; part_non_couverte: string;
-  reservation: Reservation | null; accord_prealable_id: string | null; urgent: boolean; consultation_controle: boolean;
+  reservation: Reservation | null; accord_prealable_id: string | null; urgent: boolean; consultation_controle: boolean; bon_execute_id: string | null;
 }
 
 /** Professionnel agréé, actif dans une structure agréée (SAN-RG-006). */
-async function professionnel(q: Executant, acteur: Acteur): Promise<Professionnel> {
+export async function professionnel(q: Executant, acteur: Acteur): Promise<Professionnel> {
   const r = (await q.query<{ prestataire_id: string; prestataire: string; profession: string; specialite: string | null }>(
     `SELECT e.prestataire_id, t.nom AS prestataire, ps.profession, ps.specialite FROM exercice_professionnel e
        JOIN professionnel_sante ps ON ps.id = e.professionnel_id JOIN prestataire p ON p.id = e.prestataire_id JOIN tiers t ON t.id = p.tiers_id
@@ -71,7 +72,7 @@ async function lirePec(q: Executant, id: string, verrou = false): Promise<Pec> {
 }
 
 /** CA-SAN-15 : tout professionnel agréé de la structure poursuit la prise en charge, en son nom. */
-async function pecDeLaStructure(q: Executant, acteur: Acteur, id: string, verrou = true) {
+export async function pecDeLaStructure(q: Executant, acteur: Acteur, id: string, verrou = true) {
   const pro = await professionnel(q, acteur);
   const pec = await lirePec(q, id, verrou);
   if (pec.prestataire_id !== pro.prestataireId) throw nonTrouve('Prise en charge de votre structure');
@@ -79,11 +80,11 @@ async function pecDeLaStructure(q: Executant, acteur: Acteur, id: string, verrou
 }
 
 const actes = async (q: Executant, pecId: string, statuts?: string[]) => (await q.query<Acte>(
-  `SELECT id, acte_code, garantie_id, statut, montant, part_compagnie, ticket_moderateur, part_non_couverte, reservation, accord_prealable_id, urgent, consultation_controle
+  `SELECT id, acte_code, garantie_id, statut, montant, part_compagnie, ticket_moderateur, part_non_couverte, reservation, accord_prealable_id, urgent, consultation_controle, bon_execute_id
      FROM acte WHERE prise_en_charge_id = $1${statuts ? ' AND statut = ANY($2)' : ''} ORDER BY realise_le, cree_le FOR UPDATE`, statuts ? [pecId, statuts] : [pecId])).rows;
 
 /** Accident retenu pour l'évaluation : déclaration rattachée, confirmation, ou en attente de l'examen (actes retenus). */
-const accidentRetenu = (pec: Pec) => pec.qualification_accident && pec.accident_statut !== 'REQUALIFIE';
+export const accidentRetenu = (pec: Pec) => pec.qualification_accident && pec.accident_statut !== 'REQUALIFIE';
 
 // ---------------------------------------------------------------- 1. vérification (§ 9.7, étape 1)
 
@@ -281,19 +282,20 @@ async function consultationPrecedente(q: Executant, pec: Pec, pro: Professionnel
   return { controle: !!controle, ailleurs: !controle && !!ailleurs, jours, specialite };
 }
 
-async function pecDecomptee(q: Executant, pecId: string) {
+export async function pecDecomptee(q: Executant, pecId: string) {
   return !!(await q.query(`SELECT 1 FROM acte WHERE prise_en_charge_id = $1 AND statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE') AND NOT consultation_controle AND reservation IS NOT NULL
-                             AND (reservation->'mouvements'->0->>'actes')::int > 0`, [pecId])).rowCount;
+                             AND (reservation->'mouvements'->0->>'actes')::int > 0
+                           UNION ALL SELECT 1 FROM dispensation WHERE prise_en_charge_id = $1 AND statut <> 'ANNULE' AND (reservation->'mouvements'->0->>'actes')::int > 0`, [pecId])).rowCount;
 }
 
-async function informerRefus(q: Executant, pec: Pec, pro: Professionnel, motif: string) {
+export async function informerRefus(q: Executant, pec: Pec, pro: Professionnel, motif: string) {
   const c = await lireCarte(q, pec.carte_assure_id);
   const dest = await destinataire(q, c);
   if (dest.telephone) await notifier(q, { tiersId: dest.tiersId, code: 'PEC_REFUSEE', canal: 'SMS', adresse: dest.telephone, objet: { type: 'prise_en_charge', id: pec.id },
     variables: { assure: c.assure, prestataire: pro.prestataire, motif } }).catch(() => undefined);
 }
 
-interface Saisie { acteCode: string; montant?: number; urgent?: boolean; accordPrealable?: { motif: string; pieces?: string[] } }
+interface Saisie { acteCode: string; montant?: number; urgent?: boolean; bonId?: string; accordPrealable?: { motif: string; pieces?: string[] } }
 
 /**
  * Saisie d'un acte : tarif conventionné (à défaut, montant présenté), droits évalués, compteurs réservés. Un acte non
@@ -309,6 +311,9 @@ export async function ajouterActe(q: Executant, acteur: Acteur, pecId: string, d
   const montant = tarif ?? d.montant;
   exiger(Number.isInteger(montant) && montant! >= 0, 'MONTANT_REQUIS', 'Aucun tarif conventionné pour cet acte : saisissez le montant');
 
+  // SAN-RG-034, 035 : examen sur bon (une fois par bon) ; non prescrit chez un exécutant : accord préalable
+  if (d.bonId) await controlerBon(q, pec, d.bonId, d.acteCode);
+  const exigerAccord = !d.bonId && EXECUTANTS.includes(pro.profession) && ['ANALYSE', 'IMAGERIE'].includes(n.famille);
   const prec = n.famille === 'CONSULTATION' ? await consultationPrecedente(q, pec, pro) : null;
   const dejaDecompte = await pecDecomptee(q, pecId);
   const e = await evaluerDroits(q, { policeAssureId: pec.police_assure_id, accident: accidentRetenu(pec), dejaDecompte: dejaDecompte || !!prec?.controle, lignes: [{ acteCode: d.acteCode, montant: montant! }] });
@@ -328,28 +333,30 @@ export async function ajouterActe(q: Executant, acteur: Acteur, pecId: string, d
     if (x instanceof ErreurMetier && x.code === 'PLAFOND_ATTEINT') return new Refus(x);
     throw x;
   }
-  const attente = l.accordPrealable || pec.accident_statut === 'A_EXAMINER';
+  const accordRequis = l.accordPrealable || exigerAccord;
+  const attente = accordRequis || pec.accident_statut === 'A_EXAMINER';
   const a = await inserer(q, acteur, pec, pro, { acteCode: d.acteCode, garantieId: l.garantieId!, montant: montant!, parts: [l.partCompagnie, l.ticketModerateur, l.partNonCouverte],
-    statut: attente ? 'EN_ATTENTE_ACCORD' : 'RESERVE', motif: l.motif, reservation: r, urgent: pec.statut === 'PROVISOIRE' && !!d.urgent });
-  if (l.accordPrealable) {
-    const accord = await demanderAccord(q, acteur, pecId, { type: 'ACTE', motif: (d.accordPrealable?.motif ?? `${n.libelle} (${d.acteCode})`).slice(0, 300), montant: montant!, pieces: d.accordPrealable?.pieces });
+    statut: attente ? 'EN_ATTENTE_ACCORD' : 'RESERVE', motif: exigerAccord && !l.accordPrealable ? 'Examen non prescrit : accord préalable' : l.motif, reservation: r, urgent: pec.statut === 'PROVISOIRE' && !!d.urgent, bonId: d.bonId });
+  if (d.bonId) await majBon(q, d.bonId);
+  if (accordRequis) {
+    const accord = await demanderAccord(q, acteur, pecId, { type: 'ACTE', motif: (d.accordPrealable?.motif ?? `${exigerAccord && !l.accordPrealable ? 'Examen non prescrit : ' : ''}${n.libelle} (${d.acteCode})`).slice(0, 300), montant: montant!, pieces: d.accordPrealable?.pieces });
     await q.query('UPDATE acte SET accord_prealable_id = $2 WHERE id = $1', [a.id, accord.id]);
   }
   // CA-SAN-32 : même spécialité dans une autre structure, dans le délai : facturable, alerte au service médical
   if (prec?.ailleurs) await leverAlerte(q, acteur, { type: 'CONSULTATIONS_RAPPROCHEES', objet: { type: 'police_assure', id: pec.police_assure_id }, gravite: 'FAIBLE',
     description: `Consultation de même spécialité (${prec.specialite}) dans une autre structure moins de ${prec.jours} jours après la précédente`, donnees: { priseEnCharge: pec.numero } });
-  return { ...a, accordPrealable: l.accordPrealable, evaluation: resume(e) };
+  return { ...a, accordPrealable: accordRequis, evaluation: resume(e) };
 }
 
 const resume = (e: Evaluation) => ({ totaux: e.totaux, motif: e.lignes[0]?.motif ?? null });
 
 async function inserer(q: Executant, acteur: Acteur, pec: Pec, pro: Professionnel, d: {
-  acteCode: string; garantieId: string; montant: number; parts: [number, number, number]; statut: string; motif: string | null; reservation?: Reservation; controle?: boolean; urgent: boolean;
+  acteCode: string; garantieId: string; montant: number; parts: [number, number, number]; statut: string; motif: string | null; reservation?: Reservation; controle?: boolean; urgent: boolean; bonId?: string;
 }) {
   const r = await q.query<{ id: string }>(
     `INSERT INTO acte (prise_en_charge_id, acte_code, garantie_id, realise_par, cout_conventionne, montant, part_compagnie, ticket_moderateur, part_non_couverte,
-       consultation_controle, statut, motif, reservation, urgent, specialite) VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-    [pec.id, d.acteCode, d.garantieId, acteur.utilisateurId, d.montant, ...d.parts, !!d.controle, d.statut, d.motif, d.reservation ? JSON.stringify(d.reservation) : null, d.urgent, pro.specialite ?? pro.profession]);
+       consultation_controle, statut, motif, reservation, urgent, specialite, bon_execute_id) VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+    [pec.id, d.acteCode, d.garantieId, acteur.utilisateurId, d.montant, ...d.parts, !!d.controle, d.statut, d.motif, d.reservation ? JSON.stringify(d.reservation) : null, d.urgent, pro.specialite ?? pro.profession, d.bonId ?? null]);
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'acte', objetId: r.rows[0]!.id, apres: { pec: pec.numero, acte: d.acteCode, montant: d.montant, partCompagnie: d.parts[0], statut: d.statut, controle: !!d.controle } });
   return { id: r.rows[0]!.id, acteCode: d.acteCode, montant: d.montant, partCompagnie: d.parts[0], ticketModerateur: d.parts[1], partNonCouverte: d.parts[2], statut: d.statut, motif: d.motif, consultationControle: !!d.controle };
 }
@@ -357,6 +364,7 @@ async function inserer(q: Executant, acteur: Acteur, pec: Pec, pro: Professionne
 async function rejeterActe(q: Executant, a: Acte, motif: string, statut: 'REJETE' | 'ANNULE' = 'REJETE') {
   if (a.reservation) await liberer(q, a.reservation);
   await q.query('UPDATE acte SET statut = $2, motif = $3 WHERE id = $1', [a.id, statut, motif.slice(0, 300)]);
+  if (a.bon_execute_id) await majBon(q, a.bon_execute_id);
 }
 
 /** Le professionnel retire un acte saisi par erreur avant la clôture : compteurs libérés. */
@@ -368,6 +376,29 @@ export async function retirerActe(q: Executant, acteur: Acteur, pecId: string, a
   exiger(motif?.trim(), 'MOTIF_REQUIS', 'Motif obligatoire');
   await rejeterActe(q, a, motif, 'ANNULE');
   await journaliser(q, { ...acteur.trace(), action: 'MODIFICATION', objetType: 'acte', objetId: acteId, apres: { motif } });
+}
+
+// ---------------------------------------------------------------- bons d'examens exécutés (SAN-RG-034, 035)
+
+const EXECUTANTS = ['BIOLOGISTE', 'RADIOLOGUE', 'KINESITHERAPEUTE', 'OPTICIEN', 'AUTRE'];
+
+/** Bon valide de l'assuré, examen prescrit, pas déjà réalisé sur ce bon. */
+async function controlerBon(q: Executant, pec: Pec, bonId: string, acteCode: string) {
+  const b = (await q.query<{ police_assure_id: string; statut: string; valide_jusqu_au: string; actes: { acteCode: string }[] }>(
+    'SELECT police_assure_id, statut, valide_jusqu_au::text, actes FROM bon_examen WHERE id = $1 FOR UPDATE', [bonId])).rows[0];
+  if (!b || b.police_assure_id !== pec.police_assure_id) throw nonTrouve('Bon d\'examen de l\'assuré');
+  exiger(b.valide_jusqu_au >= aujourdhui() && b.statut !== 'EXPIREE', 'BON_EXPIRE', `Bon expiré le ${b.valide_jusqu_au.split('-').reverse().join('/')} : une nouvelle prescription est nécessaire`);
+  exiger(b.actes.some(x => x.acteCode === acteCode), 'EXAMEN_NON_PRESCRIT', 'Examen absent du bon');
+  const deja = await q.query(`SELECT 1 FROM acte WHERE bon_execute_id = $1 AND acte_code = $2 AND statut NOT IN ('ANNULE', 'REJETE')`, [bonId, acteCode]);
+  exiger(!deja.rowCount, 'EXAMEN_DEJA_REALISE', 'Examen déjà réalisé sur ce bon', 409);
+}
+
+/** Statut du bon d'après les examens réalisés. */
+export async function majBon(q: Executant, bonId: string) {
+  const b = (await q.query<{ actes: { acteCode: string }[]; statut: string }>('SELECT actes, statut FROM bon_examen WHERE id = $1', [bonId])).rows[0]!;
+  const faits = new Set((await q.query<{ acte_code: string }>(`SELECT acte_code FROM acte WHERE bon_execute_id = $1 AND statut NOT IN ('ANNULE', 'REJETE')`, [bonId])).rows.map(x => x.acte_code));
+  const statut = faits.size === 0 ? (b.statut === 'EXPIREE' ? 'EXPIREE' : 'EMISE') : b.actes.every(x => faits.has(x.acteCode)) ? 'SERVIE' : 'PARTIELLEMENT_SERVIE';
+  await q.query('UPDATE bon_examen SET statut = $2 WHERE id = $1', [bonId, statut]);
 }
 
 // ---------------------------------------------------------------- accords préalables (§ 9.7, étape 3 ; tableau 9.6)
@@ -403,7 +434,8 @@ export async function deciderAccord(q: Executant, acteur: Acteur, accordId: stri
   exiger(['DEMANDE', 'COMPLEMENT_DEMANDE'].includes(a.statut), 'DEJA_DECIDE', 'Demande déjà décidée', 409);
   exiger(d.motivation?.trim(), 'MOTIVATION_REQUISE', 'Décision motivée obligatoire');
   const pec = await lirePec(q, a.prise_en_charge_id, true);
-  exiger(['OUVERTE', 'PROVISOIRE'].includes(pec.statut), 'STATUT_INVALIDE', 'Prise en charge close');
+  // Le traitement long est décidé sur l'ordonnance, même après la clôture de la consultation qui l'a prescrit
+  exiger(a.type === 'TRAITEMENT_LONG' || ['OUVERTE', 'PROVISOIRE'].includes(pec.statut), 'STATUT_INVALIDE', 'Prise en charge close');
   await q.query('UPDATE accord_prealable SET statut = $2, decide_par = $3, decide_le = now(), motivation = $4 WHERE id = $1', [accordId, d.decision, acteur.utilisateurId, d.motivation.trim()]);
   await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'accord_prealable', objetId: accordId, apres: { type: a.type, decision: d.decision, motivation: d.motivation } });
   if (d.decision === 'COMPLEMENT_DEMANDE') return { decision: d.decision };
@@ -445,6 +477,7 @@ async function reevaluerSansAccident(q: Executant, acteur: Acteur, pec: Pec) {
     const l = e.lignes[0]!;
     if (!e.ouvert || !l.couvert) {
       await q.query(`UPDATE acte SET statut = 'REJETE', motif = $2, reservation = NULL WHERE id = $1`, [x.id, `Accident non retenu : ${l.motif ?? e.motif}`.slice(0, 300)]);
+      if (x.bon_execute_id) await majBon(q, x.bon_execute_id);
       continue;
     }
     const r = await reserver(q, acteur, e, { decompterActe: (x.reservation?.mouvements[0]?.actes ?? 0) > 0 });
@@ -573,6 +606,11 @@ export async function cloturer(q: Executant, acteur: Acteur, pecId: string) {
     if (x.reservation) await consommer(q, x.reservation, Number(x.part_compagnie));
     await q.query(`UPDATE acte SET statut = 'VALIDE' WHERE id = $1`, [x.id]);
   }
+  // SAN-RG-032 : dispensations validées avec la prestation
+  for (const x of (await q.query<{ id: string; reservation: Reservation | null; part_compagnie: string }>(`SELECT id, reservation, part_compagnie FROM dispensation WHERE prise_en_charge_id = $1 AND statut = 'RESERVE' FOR UPDATE`, [pecId])).rows) {
+    if (x.reservation) await consommer(q, x.reservation, Number(x.part_compagnie));
+    await q.query(`UPDATE dispensation SET statut = 'VALIDE' WHERE id = $1`, [x.id]);
+  }
   await q.query(`UPDATE prise_en_charge SET statut = 'CLOTUREE', cloturee_le = now(), cloturee_par = $2 WHERE id = $1`, [pecId, acteur.utilisateurId]);
   await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'prise_en_charge', objetId: pecId, apres: { statut: 'CLOTUREE', actes: l.length } });
   const t = await totaux(q, pecId);
@@ -584,6 +622,7 @@ export async function annuler(q: Executant, acteur: Acteur, pecId: string, motif
   exiger(['OUVERTE', 'PROVISOIRE'].includes(pec.statut), 'STATUT_INVALIDE', 'Prise en charge close');
   exiger(motif?.trim(), 'MOTIF_REQUIS', 'Motif obligatoire');
   for (const x of await actes(q, pecId, ['RESERVE', 'EN_ATTENTE_ACCORD'])) await rejeterActe(q, x, 'Prise en charge annulée', 'ANNULE');
+  for (const x of (await q.query<{ id: string }>(`SELECT id FROM dispensation WHERE prise_en_charge_id = $1 AND statut = 'RESERVE'`, [pecId])).rows) await annulerDispensation(q, x.id, 'Prise en charge annulée');
   await q.query(`UPDATE accord_prealable SET statut = 'REFUSE', decide_le = now(), motivation = 'Prise en charge annulée' WHERE prise_en_charge_id = $1 AND statut IN ('DEMANDE', 'COMPLEMENT_DEMANDE')`, [pecId]);
   await q.query(`UPDATE prise_en_charge SET statut = 'ANNULEE', motif_annulation = $2, acces_carnet_jusqu_au = now() WHERE id = $1`, [pecId, motif.trim().slice(0, 300)]);
   await journaliser(q, { ...acteur.trace(), action: 'MODIFICATION', objetType: 'prise_en_charge', objetId: pecId, apres: { motif } });
@@ -592,7 +631,9 @@ export async function annuler(q: Executant, acteur: Acteur, pecId: string, motif
 async function totaux(q: Executant, pecId: string) {
   const r = (await q.query<{ montant: string; part_compagnie: string; ticket_moderateur: string; part_non_couverte: string }>(
     `SELECT COALESCE(sum(montant), 0) AS montant, COALESCE(sum(part_compagnie), 0) AS part_compagnie, COALESCE(sum(ticket_moderateur), 0) AS ticket_moderateur,
-            COALESCE(sum(part_non_couverte), 0) AS part_non_couverte FROM acte WHERE prise_en_charge_id = $1 AND statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE')`, [pecId])).rows[0]!;
+            COALESCE(sum(part_non_couverte), 0) AS part_non_couverte FROM (
+              SELECT montant, part_compagnie, ticket_moderateur, part_non_couverte FROM acte WHERE prise_en_charge_id = $1 AND statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE')
+              UNION ALL SELECT montant, part_compagnie, ticket_moderateur, part_non_couverte FROM dispensation WHERE prise_en_charge_id = $1 AND statut <> 'ANNULE') x`, [pecId])).rows[0]!;
   return { montant: Number(r.montant), partCompagnie: Number(r.part_compagnie), ticketModerateur: Number(r.ticket_moderateur), partNonCouverte: Number(r.part_non_couverte) };
 }
 
@@ -615,7 +656,14 @@ export async function ficheDetaillee(q: Executant, pecId: string) {
       WHERE a.prise_en_charge_id = $1 ORDER BY a.realise_le`, [pecId])).rows;
   const accords = (await q.query(`SELECT id, type, motif, montant_estime, statut, demande_le, decide_le, motivation FROM accord_prealable WHERE prise_en_charge_id = $1 ORDER BY demande_le`, [pecId])).rows;
   const h = (await q.query(`SELECT date_entree, duree_prevue_jours, devis, prolongations, date_sortie, ecart_devis FROM hospitalisation WHERE prise_en_charge_id = $1`, [pecId])).rows[0] ?? null;
-  return { ...p, actes: l, accords, hospitalisation: h, totaux: await totaux(q, pecId) };
+  const dispensations = (await q.query(
+    `SELECT d.id, d.quantite, d.substitution_generique, d.premier_passage, d.montant, d.part_compagnie, d.ticket_moderateur, d.part_non_couverte, d.statut, d.motif, d.cree_le,
+            m.code, m.denomination, o.numero AS ordonnance, u.identifiant AS delivre_par
+       FROM dispensation d JOIN medicament m ON m.id = d.medicament_delivre_id JOIN ligne_ordonnance lo ON lo.id = d.ligne_ordonnance_id JOIN ordonnance o ON o.id = lo.ordonnance_id
+       JOIN utilisateur u ON u.id = d.delivre_par WHERE d.prise_en_charge_id = $1 ORDER BY d.cree_le`, [pecId])).rows;
+  const ordonnances = (await q.query(`SELECT id, numero, statut, valide_jusqu_au, longue_duree, document_id FROM ordonnance WHERE prise_en_charge_id = $1 ORDER BY emise_le`, [pecId])).rows;
+  const bons = (await q.query(`SELECT id, numero, type, statut, valide_jusqu_au, actes, document_id FROM bon_examen WHERE prise_en_charge_id = $1 ORDER BY emis_le`, [pecId])).rows;
+  return { ...p, actes: l, accords, hospitalisation: h, dispensations, ordonnances, bons, totaux: await totaux(q, pecId) };
 }
 
 /** Portail : prise en charge de la structure du professionnel. */
@@ -646,10 +694,11 @@ export async function corbeilleAccords(q: Executant) {
 export async function pecsDeLaPolice(q: Executant, policeId: string) {
   return (await q.query(
     `SELECT p.id, p.numero, p.type, p.statut, p.ouverte_le, trim(COALESCE(t.prenoms, '') || ' ' || t.nom) AS assure, tp.nom AS prestataire,
-            COALESCE(sum(a.montant) FILTER (WHERE a.statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE')), 0)::bigint AS montant,
-            COALESCE(sum(a.part_compagnie) FILTER (WHERE a.statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE')), 0)::bigint AS part_compagnie,
-            COALESCE(sum(a.ticket_moderateur + a.part_non_couverte) FILTER (WHERE a.statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE')), 0)::bigint AS reste_a_charge
+            COALESCE(sum(a.montant), 0)::bigint AS montant, COALESCE(sum(a.part_compagnie), 0)::bigint AS part_compagnie,
+            COALESCE(sum(a.ticket_moderateur + a.part_non_couverte), 0)::bigint AS reste_a_charge
        FROM prise_en_charge p JOIN police_assure pa ON pa.id = p.police_assure_id JOIN tiers t ON t.id = pa.tiers_id
-       JOIN prestataire s ON s.id = p.prestataire_id JOIN tiers tp ON tp.id = s.tiers_id LEFT JOIN acte a ON a.prise_en_charge_id = p.id
+       JOIN prestataire s ON s.id = p.prestataire_id JOIN tiers tp ON tp.id = s.tiers_id
+       LEFT JOIN (SELECT prise_en_charge_id, montant, part_compagnie, ticket_moderateur, part_non_couverte FROM acte WHERE statut IN ('RESERVE', 'EN_ATTENTE_ACCORD', 'VALIDE')
+                  UNION ALL SELECT prise_en_charge_id, montant, part_compagnie, ticket_moderateur, part_non_couverte FROM dispensation WHERE statut <> 'ANNULE') a ON a.prise_en_charge_id = p.id
       WHERE pa.police_id = $1 GROUP BY p.id, t.prenoms, t.nom, tp.nom ORDER BY p.ouverte_le DESC`, [policeId])).rows;
 }

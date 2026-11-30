@@ -19,6 +19,7 @@ import {
   ajouterActe, annuler, cloturer, completerAccord, confirmerUrgence, corbeilleAccords, deciderAccord, demanderCode, demanderProlongation, ficheDetaillee, fichePourStructure,
   ouvrir, ouvrirHospitalisation, ouvrirUrgence, pecsDeLaPolice, pecsDeLaStructure, rattacherSinistre, retirerActe, sortir, verifier,
 } from '../modules/sante/prisesEnCharge.js';
+import { dispenser, prescrire, prescrireExamens, prescriptionsDeLaPec, retirerDispensation } from '../modules/sante/ordonnances.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -215,7 +216,7 @@ export function routesSante(): Router {
   });
   r.get('/portail/prises-en-charge/:id', droit('SOINS', 'CONSULTER'), async (req, res) => { res.json(await fichePourStructure(getPool(), req.acteur, uuid.parse(req.params.id))); });
   r.post('/portail/prises-en-charge/:id/actes', droit('SOINS', 'CREER'), async (req, res) => {
-    const d = z.object({ acteCode: z.string().min(1).max(20), montant: z.number().int().nonnegative().optional(), urgent: z.boolean().optional(),
+    const d = z.object({ acteCode: z.string().min(1).max(20), montant: z.number().int().nonnegative().optional(), urgent: z.boolean().optional(), bonId: uuid.optional(),
       accordPrealable: z.object({ motif: z.string().min(3).max(300), pieces: z.array(uuid).max(20).optional() }).optional() }).parse(req.body);
     res.status(201).json(sansRefus(await ecrire(req, q => ajouterActe(q, req.acteur, uuid.parse(req.params.id), d))));
   });
@@ -246,6 +247,30 @@ export function routesSante(): Router {
     const d = motif.parse(req.body);
     await ecrire(req, q => annuler(q, req.acteur, uuid.parse(req.params.id), d.motif));
     res.status(204).end();
+  });
+  // Ordonnances, bons d'examens, dispensations (§ 9.7 étape 5, 9.8, 9.8.1)
+  r.post('/portail/prises-en-charge/:id/ordonnances', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ lignes: z.array(z.object({ medicamentCode: z.string().min(1).max(20), posologie: z.string().min(2).max(300), quantite: z.number().int().positive().max(100) })).min(1).max(20),
+      dureeTraitementJours: z.number().int().positive().max(365).optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => prescrire(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/portail/prises-en-charge/:id/bons', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ type: z.enum(['ANALYSE', 'IMAGERIE', 'AUTRE']), actes: z.array(z.string().min(1).max(20)).min(1).max(30) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => prescrireExamens(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.get('/portail/prises-en-charge/:id/prescriptions', droit('SOINS', 'CONSULTER'), async (req, res) => { res.json(await prescriptionsDeLaPec(getPool(), req.acteur, uuid.parse(req.params.id))); });
+  r.post('/portail/prises-en-charge/:id/dispensations', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ ligneOrdonnanceId: uuid, quantite: z.number().int().positive().max(100), medicamentDelivreCode: z.string().max(20).optional(), montant: z.number().int().nonnegative().optional() }).parse(req.body);
+    res.status(201).json(sansRefus(await ecrire(req, q => dispenser(q, req.acteur, uuid.parse(req.params.id), d))));
+  });
+  r.post('/portail/prises-en-charge/:id/dispensations/:d/retrait', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = motif.parse(req.body);
+    await ecrire(req, q => retirerDispensation(q, req.acteur, uuid.parse(req.params.id), uuid.parse(req.params.d), d.motif));
+    res.status(204).end();
+  });
+  r.get('/portail/medicaments', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const f = z.object({ recherche: z.string().max(60).optional() }).parse(req.query);
+    res.json(await listerMedicaments(getPool(), f));
   });
   r.post('/portail/accords/:id/complement', droit('SOINS', 'CREER'), async (req, res) => {
     const d = z.object({ precisions: z.string().min(3).max(2000), pieces: z.array(uuid).max(20).optional() }).parse(req.body);

@@ -23,11 +23,12 @@ export async function reseau(c: Contexte): Promise<Reseau> {
 }
 
 /** Structure agréée (convention, coordonnées vérifiées, tarifs, administrateur), validée par le médecin-conseil puis la DAF. */
-export async function structureAgreee(r: Reseau, nom: string, type: string, tarifs: [string, number][] = []) {
+/** Tarifs : [code d'acte, tarif] ou [code de médicament, tarif, 'MEDICAMENT']. */
+export async function structureAgreee(r: Reseau, nom: string, type: string, tarifs: ([string, number] | [string, number, 'MEDICAMENT'])[] = []) {
   const { gest } = r;
   const tiersId = await transaction(gest.utilisateurId, q => creerTiers(q, gest, { nature: 'MORALE', nom, telephone: tel(), adresse: 'Conakry' }));
   const p = await transaction(gest.utilisateurId, q => creerPrestataire(q, gest, { tiersId, type }));
-  for (const [acteCode, tarif] of tarifs) await transaction(gest.utilisateurId, q => ajouterTarif(q, gest, p.id, { acteCode, tarif, dateEffet: '2020-01-01' }));
+  for (const [code, tarif, nature] of tarifs) await transaction(gest.utilisateurId, q => ajouterTarif(q, gest, p.id, nature ? { medicamentCode: code, tarif, dateEffet: '2020-01-01' } : { acteCode: code, tarif, dateEffet: '2020-01-01' }));
   await transaction(gest.utilisateurId, async q => modifierPrestataire(q, gest, p.id, { conventionDocumentId: await pieceFictive('prestataire') }));
   const k = await transaction(gest.utilisateurId, q => proposerCoordonnee(q, gest, chiffrement, { tiersId, type: 'BANQUE', etablissement: 'Ecobank', numero: `GN00${randomBytes(6).toString('hex')}`, intitule: nom }));
   await valider(r.comptable, k.demandeValidation);

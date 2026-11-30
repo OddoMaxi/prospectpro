@@ -8,6 +8,8 @@ import { api, date, dateHeure, jetonCourant, montant } from '../noyau/api';
 import { Carte, Champ, Chargement, Message, MessageErreur, Modale, Statut, useAvis } from '../noyau/composants';
 import { useAction, useDonnees } from '../noyau/donnees';
 import type { Solde } from '../pages/sante/Consommation';
+import { useSession } from '../noyau/session';
+import { Dispensations, Prescrire, PrescriptionsEmises, PrescriptionsEnCours, type Dispensation, type Prescrite } from './Prescriptions';
 
 interface Verification {
   carteId: string; numero: string; assure: string; age: number | null; police: string; valide: boolean; etat: string; motif: string | null; photoDocumentId: string | null;
@@ -23,7 +25,7 @@ interface FichePec {
   id: string; numero: string; type: string; statut: string; ouverte_le: string; provisoire_jusqu_au: string | null; acces_carnet_jusqu_au: string; code_assure_verifie: boolean;
   confirmee_le: string | null; motif_urgence: string | null; qualification_accident: boolean; accident_statut: string | null; circonstances_accident: string | null;
   carte: string; assure: string; prestataire: string; ouverte_par: string; motif_annulation: string | null;
-  actes: Acte[]; accords: Accord[]; totaux: { montant: number; partCompagnie: number; ticketModerateur: number; partNonCouverte: number };
+  actes: Acte[]; accords: Accord[]; dispensations: Dispensation[]; ordonnances: Prescrite[]; bons: Prescrite[]; totaux: { montant: number; partCompagnie: number; ticketModerateur: number; partNonCouverte: number };
   hospitalisation: { date_entree: string; duree_prevue_jours: number; devis: string; prolongations: { jours: number; montant: number }[] | null; date_sortie: string | null; ecart_devis: string | null } | null;
 }
 export const STATUTS_PEC: Record<string, [string, string]> = {
@@ -211,6 +213,9 @@ export function PageFichePec() {
   const [modale, setModale] = useState<'annuler' | 'prolongation' | 'sortie' | 'confirmer' | null>(null);
   const a = useAction();
   const { avis, Avis } = useAvis();
+  const { moi } = useSession();
+  const profils = new Set(moi?.profils.map(x => x.code));
+  const prescripteur = profils.has('MEDECIN_PRESCRIPTEUR'), pharmacien = profils.has('PHARMACIEN');
   if (f.erreur) return <MessageErreur erreur={f.erreur} />;
   if (!f.donnees) return <Chargement />;
   const p = f.donnees;
@@ -234,7 +239,7 @@ export function PageFichePec() {
     {p.accident_statut === 'A_EXAMINER' && <Message type="attention" titre="Accident">sans déclaration de sinistre rattachée : soumis au médecin-conseil, les actes restent en attente de sa décision.</Message>}
     <div className="grille cote">
       <Carte titre="Actes" repere={1}>
-        {!p.actes.length ? <div className="vide">Aucun acte saisi.</div> :
+        {!p.actes.length ? <div className="vide">{pharmacien ? 'Les médicaments délivrés figurent ci-dessous.' : 'Aucun acte saisi.'}</div> :
           <table className="tableau"><thead><tr><th>Acte</th><th className="nombre">Tarif</th><th className="nombre">Part Compagnie</th><th className="nombre">Ticket mod.</th><th className="nombre">Non couvert</th><th>Statut</th><th /></tr></thead>
             <tbody>{p.actes.map(x => <tr key={x.id}><td><span className="code">{x.acte_code}</span> {x.libelle}{x.urgent ? ' · urgent' : ''}<br /><small className="doux">{x.garantie} · {x.realise_par}{x.motif ? ` · ${x.motif}` : ''}</small></td>
               <td className="nombre">{montant(x.montant)}</td><td className="nombre">{montant(x.part_compagnie)}</td><td className="nombre">{montant(x.ticket_moderateur)}</td><td className="nombre">{montant(x.part_non_couverte)}</td>
@@ -242,7 +247,7 @@ export function PageFichePec() {
               <td>{enCours && ['RESERVE', 'EN_ATTENTE_ACCORD'].includes(x.statut) && <button className="lien" onClick={() => void a.executer(async () => { await api('POST', `/portail/prises-en-charge/${p.id}/actes/${x.id}/retrait`, { motif: 'Saisi par erreur' }); await f.recharger(); })}>Retirer</button>}</td></tr>)}
               <tr className="total"><td>Total</td><td className="nombre">{montant(p.totaux.montant)}</td><td className="nombre">{montant(p.totaux.partCompagnie)}</td><td className="nombre">{montant(p.totaux.ticketModerateur)}</td><td className="nombre">{montant(p.totaux.partNonCouverte)}</td><td colSpan={2} /></tr>
             </tbody></table>}
-        {enCours && !nonConfirmee && <div className="ps-saisie">
+        {enCours && !nonConfirmee && !pharmacien && <div className="ps-saisie">
           <div className="formulaire" style={{ ['--colonnes' as string]: 3 }}>
             <Champ libelle="Acte (nomenclature)"><select value={saisie.acteCode} onChange={e => setSaisie({ ...saisie, acteCode: e.target.value })}>
               <option value="">Choisir…</option>{actes.donnees?.map(x => <option key={x.code} value={x.code}>{x.code} – {x.libelle}</option>)}</select></Champ>
@@ -282,6 +287,10 @@ export function PageFichePec() {
         </Carte>}
       </div>
     </div>
+    <PrescriptionsEmises ordonnances={p.ordonnances} bons={p.bons} />
+    {enCours && !nonConfirmee && prescripteur && <Prescrire pecId={p.id} apres={m => { avis(m); void f.recharger(); }} />}
+    {!prescripteur && <PrescriptionsEnCours key={`${p.id}-${p.dispensations.length}-${p.actes.length}`} pecId={p.id} pharmacien={pharmacien} actif={p.statut === 'OUVERTE' && p.code_assure_verifie} apres={m => { avis(m); void f.recharger(); }} />}
+    <Dispensations liste={p.dispensations} />
     {enCours && <div className="boutons">
       <button className="bouton" disabled={p.statut !== 'OUVERTE' || a.enCours} onClick={() => void cloturer()}>Clôturer la prise en charge</button>
       <button className="bouton secondaire" onClick={() => setModale('annuler')}>Annuler la prise en charge</button>

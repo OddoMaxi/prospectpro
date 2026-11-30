@@ -6,6 +6,7 @@
  * - Confirmation de paiement par l'opérateur : signée (HMAC-SHA256 du corps avec le secret partagé). En développement
  *   et en recette, un paiement simulé remplace l'interface de l'opérateur.
  */
+import { prescriptionsDuClient } from '../modules/sante/ordonnances.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
@@ -148,6 +149,8 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
         WHERE (p.souscripteur_id = $1 OR pa.tiers_id = $1) AND p.statut IN ('ACTIVE', 'SUSPENDUE', 'ECHUE') AND pa.date_sortie IS NULL ORDER BY p.numero, pa.rang_carte`, [req.clientEnLigne!])).rows;
     res.json(await Promise.all(personnes.map(async p => ({ ...p, ...(await soldes(getPool(), p.id)) }))));
   });
+  // § 9.7 étape 5 : ordonnances et bons transmis à l'espace assuré
+  s.get('/prescriptions', async (req, res) => { res.json(await prescriptionsDuClient(getPool(), req.clientEnLigne!)); });
   s.post('/cartes/:id/perte', async (req, res) => {
     const id = uuid.parse(req.params.id);
     const { motif } = z.object({ motif: z.enum(['PERTE', 'VOL']) }).parse(req.body);

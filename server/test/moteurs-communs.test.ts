@@ -238,7 +238,7 @@ describe('Ordonnanceur', () => {
     await c.connect();
     const planifies = (await c.query(`SELECT name FROM pgboss.schedule ORDER BY name`)).rows.map(r => r.name);
     await c.end();
-    expect(planifies).toEqual(['ages-limites', 'echeances-polices', 'factures-commissions', 'impayes-article-30', 'journee-comptable', 'organisation-differee', 'propositions-expiration', 'rappels-renouvellement', 'reclamations-escalade', 'reprise-garanties', 'scellement-ecritures', 'societe-du-jour', 'urgences-provisoires']);
+    expect(planifies).toEqual(['ages-limites', 'echeances-polices', 'factures-commissions', 'impayes-article-30', 'journee-comptable', 'organisation-differee', 'prescriptions-expirees', 'propositions-expiration', 'rappels-renouvellement', 'reclamations-escalade', 'reprise-garanties', 'scellement-ecritures', 'societe-du-jour', 'urgences-provisoires']);
     await arreter();
   }, 30_000);
 });

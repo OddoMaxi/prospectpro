@@ -205,6 +205,7 @@ console.log('Santé : nomenclatures, clinique agréée avec son administrateur e
     const tiersId = await transaction(gestS.utilisateurId, q => creerTiers(q, gestS, { nature: 'MORALE', nom, telephone: `+2246${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, adresse: 'Kaloum, Conakry' }));
     const p = await transaction(gestS.utilisateurId, q => sante.creerPrestataire(q, gestS, { tiersId, type, latitude: 9.5092, longitude: -13.7122 }));
     for (const [acte, tarif] of tarifs) await transaction(gestS.utilisateurId, q => sante.ajouterTarif(q, gestS, p.id, { acteCode: acte, tarif, dateEffet: '2020-01-01' }));
+    if (type === 'PHARMACIE') for (const [m, t] of [['AMOX500', 6_000], ['PARA500', 1_500], ['ARTE80', 18_000]] as const) await transaction(gestS.utilisateurId, q => sante.ajouterTarif(q, gestS, p.id, { medicamentCode: m, tarif: t, dateEffet: '2020-01-01' }));
     if (!admin) return p;
     await transaction(gestS.utilisateurId, async q => sante.modifierPrestataire(q, gestS, p.id, { conventionDocumentId: await pieceFictive('prestataire') }));
     const co = await transaction(gestS.utilisateurId, q => proposerCoordonnee(q, gestS, chiffre, { tiersId, type: 'BANQUE', etablissement: 'Ecobank', numero: 'GN0012345678901234', intitule: nom }));
@@ -220,6 +221,12 @@ console.log('Santé : nomenclatures, clinique agréée avec son administrateur e
     nom: 'CAMARA', prenoms: 'Fatoumata', telephone: '+224628334455', typePiece: 'CNI', numeroPiece: 'CNI-77812', profession: 'MEDECIN', specialite: 'Médecine générale',
     numeroOrdre: 'ONMG-2011-0457', diplomeDocumentId: await pieceFictive('prestataire'), pieceDocumentId: await pieceFictive('prestataire'), identifiant: 'dr.camara', motDePasse: MDP }));
   await valider(mc, m.demandeAgrement!);
+  // Pharmacie agréée et son pharmacien (sous-lot 3.5)
+  const officine = await structure('PHARMACIE CAMAYENNE', 'PHARMACIE', [], { identifiant: 'admin.pharmacie', nom: 'SOW', tel: '+224628556677' }) as { id: string; admin: InstanceType<typeof Acteur> };
+  const ph = await transaction(officine.admin.utilisateurId, async q => sante.ajouterProfessionnel(q, officine.admin, {
+    nom: 'DIALLO', prenoms: 'Mariama', telephone: '+224628778899', typePiece: 'CNI', numeroPiece: 'CNI-88120', profession: 'PHARMACIEN',
+    numeroOrdre: 'ONPG-2015-0112', diplomeDocumentId: await pieceFictive('prestataire'), pieceDocumentId: await pieceFictive('prestataire'), identifiant: 'ph.diallo', motDePasse: MDP }));
+  await valider(mc, ph.demandeAgrement!);
   await structure('PHARMACIE DU NIGER', 'PHARMACIE', [['C01', 1]].slice(0, 0) as [string, number][]);
 }
 
@@ -233,7 +240,7 @@ console.log('Cartes : une carte physique demandée, une imprimée à remettre…
   await transaction(c.gest.utilisateurId, q => cartes.imprimerCarte(q, c.gest, b));
 }
 
-console.log('Prises en charge : une clôturée, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
+console.log('Prises en charge : une clôturée avec ordonnance et bon d\'analyses, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
 {
   const pec = await import('../src/modules/sante/prisesEnCharge.js');
   const { Refus } = await import('../src/modules/auth/service.js');
@@ -255,6 +262,10 @@ console.log('Prises en charge : une clôturée, un accident à qualifier et une 
   const p1 = await ouvrirAvecCode(k1);
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p1.id, { acteCode: 'C01' }));
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p1.id, { acteCode: 'B02', montant: 45_000 }));
+  const ord = await import('../src/modules/sante/ordonnances.js');
+  await transaction(dr.utilisateurId, q => ord.prescrire(q, dr, p1.id, { lignes: [{ medicamentCode: 'ARTE80', posologie: '4 comprimés matin et soir pendant 3 jours', quantite: 1 },
+    { medicamentCode: 'PARA500', posologie: '1 comprimé toutes les 6 heures si fièvre', quantite: 2 }] }));
+  await transaction(dr.utilisateurId, q => ord.prescrireExamens(q, dr, p1.id, { type: 'ANALYSE', actes: ['B01'] }));
   await transaction(dr.utilisateurId, q => pec.cloturer(q, dr, p1.id));
   const p2 = await ouvrirAvecCode(k2, { circonstances: 'Chute à moto, plaie à l\'avant-bras' });
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p2.id, { acteCode: 'C01' }));
