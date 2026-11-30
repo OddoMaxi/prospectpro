@@ -293,6 +293,7 @@ export const PARAMETRES: P[] = [
   ['SIN_DELAI_DECISION_JOURS', 'Délai de décision d\'un sinistre (jours ouvrables)', 'SIN', 'DUREE', '30'],
   ['SIN_DELAI_PAIEMENT_JOURS', 'Délai de paiement d\'un sinistre (jours)', 'SIN', 'DUREE', '30'],
   ['SIN_FENETRE_DOUBLON_JOURS', 'Fenêtre de doublon d\'un accident (± jours)', 'SIN', 'DUREE', '1'],
+  ['SIN_RELANCE_PIECES_JOURS', 'Relance des pièces manquantes d\'un dossier de sinistre (tous les, jours)', 'SIN', 'DUREE', '7'],
   ['SIN_SEUIL_REEVALUATION_PROVISION', 'Seuil de réévaluation d\'une provision soumise à validation (GNF)', 'SIN', 'MONTANT', '5000000'],
   // Finances (chapitre 11)
   // Collectifs des rôles à incidence comptable (REF-RG-004, FIN-RG-003 ; comptes proposés au § 11.10)
@@ -363,6 +364,9 @@ export const MODELES_NOTIFICATION: { code: string; canal: string; contenu: strin
   { code: 'POLICE_RESILIEE_AGENT', canal: 'SMS', contenu: 'Prospect Pro : la police {{police}} de {{souscripteur}} est résiliée à compter du {{date}} ({{motif}}).' },
   { code: 'POLICE_RENONCIATION', canal: 'SMS', contenu: 'Prospect Pro : votre renonciation à la police {{police}} est enregistrée. La police est annulée et {{montant}} vous seront remboursés.' },
   { code: 'VERIFICATION_TELEPHONE', canal: 'SMS', contenu: 'Prospect Pro : votre code de vérification est {{code}}. Communiquez-le uniquement à la personne qui vous assiste. Valable 10 minutes.' },
+  { code: 'ACCUSE_SINISTRE', canal: 'SMS', contenu: 'Prospect Pro : votre déclaration est enregistrée sous le n° {{numero}}. {{manquantes}} Déposez vos pièces dans votre espace ou à votre bureau.' },
+  { code: 'RELANCE_PIECES_SINISTRE', canal: 'SMS', contenu: 'Prospect Pro : dossier de sinistre {{numero}} incomplet. Pièces attendues : {{manquantes}}. Le délai de décision court à partir du dossier complet.' },
+  { code: 'DECES_DECLARE', canal: 'SMS', contenu: 'Prospect Pro : le décès de {{defunt}} a été déclaré. Sa carte est suspendue à titre conservatoire ; les autres assurés du contrat restent couverts. En cas d\'erreur, contactez votre bureau.' },
   { code: 'ACCEPTATION_DOCUMENT', canal: 'SMS', contenu: 'Prospect Pro : code {{code}} pour accepter « {{document}} » (réf. {{empreinte}}). Valable 5 minutes. Ne le communiquez qu\'à la personne qui vous assiste, après avoir lu le document.' },
 ];
 
@@ -637,7 +641,35 @@ const CONTRAT = [
   '| {{prime_nette}} | {{accessoires}} | {{taxes}} | {{prime_totale}} |',
 ];
 
+/** Pièces exigées par type de sinistre (SIN-RG-012, paramétrables). */
+export const PIECES_EXIGEES: { type: string; code: string; libelle: string; original: boolean }[] = [
+  { type: 'ACCIDENT_SOINS', code: 'CERTIFICAT_MEDICAL', libelle: 'Certificat médical initial', original: true },
+  { type: 'ACCIDENT_SOINS', code: 'FACTURES_SOINS', libelle: 'Factures et ordonnances des soins', original: true },
+  { type: 'URGENCE_HORS_RESEAU', code: 'CERTIFICAT_MEDICAL', libelle: 'Certificat médical initial', original: true },
+  { type: 'URGENCE_HORS_RESEAU', code: 'FACTURES_SOINS', libelle: 'Factures acquittées des soins d\'urgence', original: true },
+  { type: 'INCAPACITE_TEMPORAIRE', code: 'CERTIFICAT_MEDICAL', libelle: 'Certificat médical initial', original: true },
+  { type: 'INCAPACITE_TEMPORAIRE', code: 'ARRET_TRAVAIL', libelle: 'Arrêt de travail et prolongations', original: false },
+  { type: 'INCAPACITE_PERMANENTE', code: 'CERTIFICAT_MEDICAL', libelle: 'Certificat médical initial', original: true },
+  { type: 'INCAPACITE_PERMANENTE', code: 'CERTIFICAT_CONSOLIDATION', libelle: 'Certificat de consolidation', original: true },
+  { type: 'DECES_ACCIDENTEL', code: 'ACTE_DECES', libelle: 'Acte de décès', original: true },
+  { type: 'DECES_ACCIDENTEL', code: 'CERTIFICAT_CAUSE_DECES', libelle: 'Certificat médical de cause du décès', original: true },
+  { type: 'DECES_ACCIDENTEL', code: 'PIECES_BENEFICIAIRES', libelle: 'Pièces d\'identité des bénéficiaires', original: false },
+  { type: 'FRAIS_FUNERAIRES', code: 'ACTE_DECES', libelle: 'Acte de décès', original: true },
+  { type: 'FRAIS_FUNERAIRES', code: 'FACTURES_OBSEQUES', libelle: 'Factures des frais d\'obsèques', original: true },
+];
+
 export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string }[] = [
+  {
+    code: 'DECLARATION_SINISTRE', libelle: 'Déclaration de sinistre',
+    contenu: ['# Déclaration de sinistre', 'Police n° {{police}} – victime : **{{victime}}**', 'Nature : {{type}}', 'Date de l\'événement : {{date}} – lieu : {{lieu}}', '## Circonstances', '{{circonstances}}',
+      '---', 'Déclarant : {{declarant}}, {{lien}}. En saisissant le code reçu par SMS, le déclarant certifie l\'exactitude de cette déclaration ; une fausse déclaration expose à la déchéance.', 'Conakry, le {{date_document}}'].join('\n'),
+  },
+  {
+    code: 'ACCUSE_SINISTRE', libelle: 'Accusé de réception d\'une déclaration de sinistre',
+    contenu: ['# Accusé de réception – dossier n° {{numero}}', 'Police n° {{police}} – victime : **{{victime}}** – {{type}}', 'Gestionnaire du dossier : {{gestionnaire}}',
+      '## Pièces reçues', '{{#recues}}- {{libelle}}', '{{/recues}}', '## Pièces manquantes', '{{#manquantes}}- {{libelle}}', '{{/manquantes}}',
+      '---', 'Le délai de décision court à compter de la réception du dossier complet. Les pièces manquantes font l\'objet de relances.', 'Conakry, le {{date_document}}'].join('\n'),
+  },
   {
     code: 'RECAPITULATIF_SOUSCRIPTION', libelle: 'Récapitulatif de souscription',
     contenu: ['# Récapitulatif de votre souscription', 'Dossier {{dossier}}', ...CONTRAT, '---',

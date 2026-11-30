@@ -9,6 +9,7 @@ import { CarteNumeriqueVue, type CarteNumerique } from '../pages/sante/Cartes';
 import { SoldesVue, type SoldesPersonne } from '../pages/sante/Consommation';
 import { DetailEntree, type Entree } from '../prestataire/Carnet';
 import { Mouvement } from '../pages/production/Collectifs';
+import { STATUTS_SINISTRE, TYPES_SINISTRE } from '../pages/sinistres/Sinistres';
 
 const CLE = 'prospectpro.enligne';
 const lire = () => { try { return JSON.parse(sessionStorage.getItem(CLE) ?? 'null') as { jeton: string; nom: string } | null; } catch { return null; } };
@@ -126,6 +127,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {!!espace?.polices.length && <MesOrdonnances />}
     {espace && <MonEntreprise />}
     {espace && <MesAdhesions />}
+    {espace && <MesSinistres />}
     {!!espace?.polices.length && <CodeSecours />}
     {!!espace?.polices.length && <Teleconsultation />}
     {!!espace?.polices.length && <MonCarnet />}
@@ -495,3 +497,52 @@ function MesAdhesions() {
   </section>;
 }
 
+
+/** § 10.2 : déclaration de sinistre par le déclarant (code par SMS), suivi de ses dossiers et dépôt des pièces manquantes. */
+function MesSinistres() {
+  const j = lire()?.jeton;
+  type Dossier = { id: string; numero: string; type: string; statut: string; victime: string; police: string; date_evenement: string; pieces: { id: string; libelle: string; recue: boolean }[] };
+  const [l, setL] = useState<Dossier[]>([]);
+  const [declarables, setDeclarables] = useState<{ police_id: string; police: string; victime_id: string; victime: string; souscripteur: string }[]>([]);
+  const [ouvert, setOuvert] = useState(false);
+  const [f, setF] = useState({ choix: '', type: 'ACCIDENT_SOINS', dateEvenement: '', lieu: '', circonstances: '' });
+  const [attente, setAttente] = useState<{ declarationId: string; envoyeA: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  const charger = useCallback(() => {
+    void api<Dossier[]>('GET', '/public/en-ligne/sinistres', undefined, j).then(setL).catch(() => setL([]));
+    void api<typeof declarables>('GET', '/public/en-ligne/sinistres/declarables', undefined, j).then(setDeclarables).catch(() => setDeclarables([]));
+  }, [j]);
+  useEffect(() => { charger(); }, [charger]);
+  if (!l.length && !declarables.length) return null;
+  const erreur = (e: unknown) => setMessage({ ok: false, texte: (e as Error).message });
+  const [policeId, victimeId] = f.choix.split('|');
+  const envoyer = () => void api<{ declarationId: string; envoyeA: string }>('POST', '/public/en-ligne/sinistres/declarations',
+    { policeId, victimeId, type: f.type, dateEvenement: f.dateEvenement, lieu: f.lieu, circonstances: f.circonstances }, j).then(setAttente).catch(erreur);
+  const confirmer = () => void api<{ numero: string; existant: boolean }>('POST', `/public/en-ligne/sinistres/declarations/${attente!.declarationId}/confirmation`, { code }, j)
+    .then(r => { setAttente(null); setOuvert(false); setCode(''); setMessage({ ok: true, texte: r.existant ? `Ce sinistre est déjà déclaré : dossier ${r.numero}.` : `Déclaration enregistrée : dossier ${r.numero}.` }); charger(); }).catch(erreur);
+  const deposer = (dossier: string, piece: string, fichier: File) => void api('POST', `/public/en-ligne/sinistres/${dossier}/pieces?pieceExigeeId=${piece}`, fichier, j)
+    .then(() => { setMessage({ ok: true, texte: 'Pièce reçue.' }); charger(); }).catch(erreur);
+  return <section className="el-carte"><h2>Mes sinistres</h2>
+    {message && <div className={`message ${message.ok ? 'succes' : 'erreur'}`}>{message.texte}</div>}
+    {l.map(d => <div key={d.id} className="el-prescription">
+      <b className="code">{d.numero}</b> – {TYPES_SINISTRE[d.type] ?? d.type}, {d.victime} ({date(d.date_evenement)}) · {STATUTS_SINISTRE[d.statut]?.[0] ?? d.statut}
+      {d.pieces.filter(p => !p.recue).map(p => <div key={p.id}>Pièce manquante : {p.libelle}{' '}
+        <label className="lien">déposer<input type="file" hidden accept="application/pdf,image/jpeg,image/png" onChange={e => { const x = e.target.files?.[0]; if (x) deposer(d.id, p.id, x); e.target.value = ''; }} /></label></div>)}
+    </div>)}
+    {!!declarables.length && !ouvert && <div className="el-actions"><button className="bouton" onClick={() => setOuvert(true)}>Déclarer un sinistre</button></div>}
+    {ouvert && <div className="el-prescription">
+      <div className="champ"><label>Contrat et victime</label><select value={f.choix} disabled={!!attente} onChange={e => setF({ ...f, choix: e.target.value })}><option value="">—</option>
+        {declarables.map(x => <option key={`${x.police_id}|${x.victime_id}`} value={`${x.police_id}|${x.victime_id}`}>{x.police} – {x.victime}</option>)}</select></div>
+      <div className="champ"><label>Nature</label><select value={f.type} disabled={!!attente} onChange={e => setF({ ...f, type: e.target.value })}>{Object.entries(TYPES_SINISTRE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+      <div className="champ"><label>Date de l'événement</label><input type="date" value={f.dateEvenement} disabled={!!attente} onChange={e => setF({ ...f, dateEvenement: e.target.value })} /></div>
+      <div className="champ"><label>Lieu</label><input value={f.lieu} disabled={!!attente} onChange={e => setF({ ...f, lieu: e.target.value })} /></div>
+      <div className="champ"><label>Circonstances</label><textarea rows={3} value={f.circonstances} disabled={!!attente} onChange={e => setF({ ...f, circonstances: e.target.value })} /></div>
+      {!attente ? <div className="el-actions"><button className="bouton" disabled={!f.choix || !f.dateEvenement || f.lieu.length < 2 || f.circonstances.length < 5} onClick={envoyer}>Recevoir le code de confirmation</button>
+        <button className="lien" onClick={() => setOuvert(false)}>Annuler</button></div> : <>
+        <p>Code envoyé au {attente.envoyeA}. En le saisissant, vous certifiez l'exactitude de votre déclaration.</p>
+        <div className="champ"><label>Code</label><input inputMode="numeric" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} /></div>
+        <div className="el-actions"><button className="bouton" disabled={code.length !== 6} onClick={confirmer}>Confirmer la déclaration</button></div></>}
+    </div>}
+  </section>;
+}

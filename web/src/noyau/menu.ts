@@ -80,6 +80,12 @@ export const MENU: Rubrique[] = [
     ],
   },
   {
+    rubrique: 'Sinistres', entrees: [
+      { libelle: 'Corbeille des sinistres', chemin: '/sinistres', droit: 'DECISION_SINISTRE:CONSULTER' },
+      { libelle: 'Déclarer un sinistre', chemin: '/sinistres/declaration', droit: 'DECISION_SINISTRE:CREER' },
+    ],
+  },
+  {
     rubrique: 'Conformité', entrees: [
       { libelle: 'Alertes', chemin: '/conformite/alertes', droit: 'ALERTES_CONFORMITE:CONSULTER' },
     ],

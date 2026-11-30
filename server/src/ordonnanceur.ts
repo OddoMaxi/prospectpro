@@ -3,6 +3,7 @@
  * par échéance même avec plusieurs serveurs) et distribution continue des événements métier.
  * Fuseau : Africa/Conakry. Chaque traitement s'exécute dans sa transaction, au nom du système, et il est journalisé.
  */
+import { relancerPieces } from './modules/sinistres/declaration.js';
 import { traiterImpayes } from './modules/production/nonPaiement.js';
 import { basculerJournee } from './modules/finances/cloture.js';
 import { PgBoss } from 'pg-boss';
@@ -72,6 +73,7 @@ export const TRAITEMENTS: Traitement[] = [
   quotidien('mouvements-effectif', 'Changements de collège et sorties de l\'effectif arrivés à leur date (PROD-RG-032, 034)', '5 0 * * *', q => appliquerMouvements(q, systeme)),
   quotidien('prescriptions-expirees', 'Ordonnances et bons d\'examens non servis à l\'échéance de leur validité (SAN-RG-023)', '15 0 * * *', q => expirerPrescriptions(q)),
   quotidien('urgences-provisoires', 'Prises en charge d\'urgence non confirmées dans le délai : actes non urgents rejetés (SAN-RG-090)', '*/15 * * * *', q => expirerUrgences(q, systeme)),
+  quotidien('relances-pieces-sinistres', 'Relances des pièces manquantes des dossiers de sinistre (SIN-RG-013)', '0 8 * * *', q => relancerPieces(q, systeme)),
   quotidien('reclamations-escalade', 'Escalade des réclamations sans réponse à l\'échéance (§ 8.10)', '0 7 * * *', q => escaladerReclamations(q, systeme)),
 ];
 

@@ -1,6 +1,7 @@
 /** Routes du back-office ; toute page hors connexion exige une session ouverte. */
 import { PageCollectifs, PageFicheCollectif } from './pages/production/Collectifs';
 import { PageAnnuaire } from './enligne/Annuaire';
+import { PageCorbeilleSinistres, PageDeclarationSinistre, PageFicheSinistre } from './pages/sinistres/Sinistres';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Coquille } from './noyau/Coquille';
 import { Chargement, Message, Page } from './noyau/composants';
@@ -92,6 +93,9 @@ export function App() {
         <Route path="sante/accords" element={<Protege droit="ACCORD_PREALABLE:CONSULTER"><PageAccords /></Protege>} />
         <Route path="sante/cartes" element={<Protege droit="CARTES_ASSURE:CONSULTER"><PageCartes /></Protege>} />
         <Route path="sante/nomenclatures" element={<Protege droit="NOMENCLATURES:CONSULTER"><PageNomenclaturesSante /></Protege>} />
+        <Route path="sinistres" element={<Protege droit="DECISION_SINISTRE:CONSULTER"><PageCorbeilleSinistres /></Protege>} />
+        <Route path="sinistres/declaration" element={<Protege droit="DECISION_SINISTRE:CREER"><PageDeclarationSinistre /></Protege>} />
+        <Route path="sinistres/:id" element={<Protege droit="DECISION_SINISTRE:CONSULTER"><PageFicheSinistre /></Protege>} />
         <Route path="production/impayes" element={<Protege droit="AVENANT:CONSULTER"><PageImpayes /></Protege>} />
         <Route path="conformite/alertes" element={<Protege droit="ALERTES_CONFORMITE:CONSULTER"><PageAlertesConformite /></Protege>} />
         <Route path="commercial/canal-digital" element={<Protege droit="SOUSCRIPTION_EN_LIGNE:CONSULTER"><PageCanalDigital /></Protege>} />

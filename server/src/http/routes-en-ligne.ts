@@ -22,6 +22,8 @@ import { getPool } from '../db/pool.js';
 import { ErreurMetier } from '../noyau/erreurs.js';
 import { Refus, type ContexteAuth } from '../modules/auth/service.js';
 import type { Config } from '../config.js';
+import { confirmerDeclaration, declarablesPar, deposerPieceSinistre, dossiersDuDeclarant, preparerDeclaration } from '../modules/sinistres/declaration.js';
+import { declaration as declarationSinistre, FORMATS_PIECE } from './routes-sinistres.js';
 import { deposerPiece, lireDocument, TAILLE_MAX_PIECE } from '../moteurs/documents.js';
 import { accepterRecapitulatif, controlerDossier, presenterRecapitulatif, tarifierDossier, enregistrerDonnees } from '../modules/production/dossiers.js';
 import { emettre } from '../modules/production/emission.js';
@@ -235,6 +237,32 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
     const r = await ecrire(req, q => confirmerDesignation(q, req.clientEnLigne!, uuid.parse(req.params.id), code));
     if (r instanceof Refus) throw r.erreur;
     res.json(r);
+  });
+  // § 10.2 : déclaration de sinistre par le déclarant (compte déclarant créé à la première déclaration), suivi et pièces
+  s.get('/sinistres', async (req, res) => { res.json(await dossiersDuDeclarant(getPool(), req.clientEnLigne!)); });
+  s.get('/sinistres/declarables', async (req, res) => { res.json(await declarablesPar(getPool(), req.clientEnLigne!)); });
+  s.post('/sinistres/declarations', async (req, res) => {
+    const d = declarationSinistre.parse(req.body);
+    res.status(201).json(await ecrire(req, q => preparerDeclaration(q, req.acteur, { ...d, declarantTiersId: req.clientEnLigne! })));
+  });
+  s.post('/sinistres/declarations/:id/confirmation', async (req, res) => {
+    const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    const r = await ecrire(req, async q => {
+      const x = await q.query('SELECT 1 FROM declaration_en_attente WHERE id = $1 AND declarant_tiers_id = $2', [uuid.parse(req.params.id), req.clientEnLigne!]);
+      if (!x.rowCount) throw new ErreurMetier('NON_TROUVE', 'Déclaration introuvable', 404);
+      return confirmerDeclaration(q, req.acteur, uuid.parse(req.params.id), code);
+    });
+    if (r instanceof Refus) throw r.erreur;
+    res.status(201).json(r);
+  });
+  s.post('/sinistres/:id/pieces', FORMATS_PIECE, async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const { pieceExigeeId } = z.object({ pieceExigeeId: uuid }).parse(req.query);
+    const contenu = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    res.status(201).json(await ecrire(req, async q => {
+      const doc = await deposerPiece(q, req.acteur, { typeDocument: 'PIECE_SINISTRE', objet: { type: 'sinistre', id }, contenu });
+      return deposerPieceSinistre(q, req.acteur, id, { pieceExigeeId, documentId: doc.id, declarantTiersId: req.clientEnLigne! });
+    }));
   });
   // § 9.10 : carnet de santé de l'assuré (et des mineurs dont il est le représentant), accès, masquage, export
   s.get('/carnets', async (req, res) => { res.json(await carnetsGeres(getPool(), req.clientEnLigne!)); });

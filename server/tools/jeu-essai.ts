@@ -349,6 +349,19 @@ console.log('Contrats collectifs : produit d\'entreprise, un contrat émis (vire
   await transaction(c.tresorier.utilisateurId, q => col.recevoirPaiementAppel(q, c.tresorier, b.ap.appelId, { montant: 1_000_000, moyen: 'BANQUE', banque: 'OM', reference: 'VIR-TK-001' }));
 }
 
+console.log('Sinistres : gestionnaire, accident de travail déclaré par le DRH de la SOCIETE MINIERE DE BOKE (assisté par l\'agent), pièces manquantes…');
+{
+  const decl = await import('../src/modules/sinistres/declaration.js');
+  await utilisateur(c.admin, 'gest.sinistres', [{ code: 'GEST_SINISTRES' }], c.dg);
+  const x = (await getPool().query(`SELECT p.id AS police_id, r.tiers_id AS rep, (SELECT ad.tiers_id FROM adhesion ad JOIN tiers t ON t.id = ad.tiers_id WHERE ad.police_id = p.id AND t.nom = 'BAH') AS victime, tr.telephone
+    FROM police p JOIN tiers s ON s.id = p.souscripteur_id JOIN representant_collectif r ON r.police_id = p.id JOIN tiers tr ON tr.id = r.tiers_id WHERE s.nom = 'SOCIETE MINIERE DE BOKE'`)).rows[0];
+  await getPool().query('UPDATE tiers SET telephone_verifie = true WHERE id = $1', [x.rep]);
+  const d = await transaction(c.agentU.utilisateurId, q => decl.preparerDeclaration(q, c.agentU, { declarantTiersId: x.rep, policeId: x.police_id, victimeId: x.victime, type: 'ACCIDENT_SOINS',
+    dateEvenement: ajouterJours(aujourdhui(), -2), lieu: 'Carrière de Sangarédi', circonstances: 'Chute d\'un engin lors du chargement ; fracture du poignet, soigné au centre de santé de la mine.' }, { assiste: true }));
+  const code = sms.dernier(x.telephone)!.texte.match(/code (\d{6})/)![1]!;
+  await transaction(c.agentU.utilisateurId, q => decl.confirmerDeclaration(q, c.agentU, d.declarationId, code));
+}
+
 // Comptes utilisables sans activation ni second facteur en développement (voir SECOND_FACTEUR_DISPENSE)
 await getPool().query(`UPDATE utilisateur SET statut = 'ACTIF' WHERE statut <> 'ACTIF'`);
 const comptes = (await getPool().query(`SELECT identifiant FROM utilisateur ORDER BY identifiant`)).rows.map(r => r.identifiant);
