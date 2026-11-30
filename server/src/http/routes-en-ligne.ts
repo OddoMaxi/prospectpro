@@ -10,6 +10,9 @@ import { prescriptionsDuClient } from '../modules/sante/ordonnances.js';
 import { annulerRdv, creneauxDisponibles, rdvDuClient, reserverRdv, AVERTISSEMENT } from '../modules/sante/teleconsultation.js';
 import { annuaire } from '../modules/sante/annuaire.js';
 import { definirCodeSecours, recevoirMessage } from '../modules/sante/modeDegrade.js';
+import {
+  adhesionsDe, changerCollege, confirmerConsentement, confirmerDesignation, contratsRepresentes, declarerEntree, declarerSortie, demanderConsentement, espaceEntreprise, preparerDesignation,
+} from '../modules/production/effectif.js';
 import { carnetDuClient, carnetsGeres, exporterCarnet, masquer } from '../modules/sante/carnet.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
@@ -188,6 +191,50 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
     const d = z.object({ motif: z.string().min(3).max(300) }).parse(req.body);
     await ecrire(req, q => annulerRdv(q, req.acteur, uuid.parse(req.params.id), { motif: d.motif, clientTiersId: req.clientEnLigne! }));
     res.status(204).end();
+  });
+  // § 8.6 : profil entreprise (représentant habilité) et adhérent d'un contrat collectif
+  const identite = z.object({ nom: z.string().min(1).max(80), prenoms: z.string().max(120).optional(), dateNaissance: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), telephone: z.string().max(20).optional() });
+  const entree = z.object({ tiersId: uuid.optional(), identite: identite.optional(), college: z.string().max(10), natureLien: z.string().max(60), dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    ayantsDroit: z.array(z.object({ tiersId: uuid.optional(), identite: identite.optional(), qualite: z.enum(['CONJOINT', 'ENFANT']) })).max(15).optional() });
+  const sortie = z.object({ dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), motif: z.string().min(3).max(200) });
+  s.get('/entreprise/contrats', async (req, res) => { res.json(await contratsRepresentes(getPool(), req.clientEnLigne!)); });
+  s.get('/entreprise/contrats/:id', async (req, res) => { res.json(await espaceEntreprise(getPool(), req.clientEnLigne!, uuid.parse(req.params.id))); });
+  s.post('/entreprise/contrats/:id/entrees', async (req, res) => {
+    const d = entree.parse(req.body);
+    res.status(201).json(await ecrire(req, q => declarerEntree(q, req.acteur, { tiersId: req.clientEnLigne! }, uuid.parse(req.params.id), d)));
+  });
+  s.post('/entreprise/adhesions/:id/sortie', async (req, res) => {
+    const d = sortie.parse(req.body);
+    res.json(await ecrire(req, q => declarerSortie(q, req.acteur, { tiersId: req.clientEnLigne! }, uuid.parse(req.params.id), d)));
+  });
+  s.post('/entreprise/adhesions/:id/college', async (req, res) => {
+    const { college } = z.object({ college: z.string().min(1).max(10) }).parse(req.body);
+    res.json(await ecrire(req, q => changerCollege(q, req.acteur, { tiersId: req.clientEnLigne! }, uuid.parse(req.params.id), college)));
+  });
+  s.get('/adhesions', async (req, res) => { res.json(await adhesionsDe(getPool(), req.clientEnLigne!)); });
+  s.get('/adhesions/:id/notice', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const a = (await getPool().query<{ notice_document_id: string | null }>('SELECT notice_document_id FROM adhesion WHERE id = $1 AND tiers_id = $2', [id, req.clientEnLigne!])).rows[0];
+    if (!a?.notice_document_id) { res.status(404).end(); return; }
+    const l = await ecrire(req, q => lireDocument(q, req.acteur, a.notice_document_id!));
+    res.type(l.type).set('Content-Disposition', 'inline; filename="notice.pdf"').send(l.contenu);
+  });
+  s.post('/adhesions/:id/consentement/code', async (req, res) => { res.json(await ecrire(req, q => demanderConsentement(q, req.clientEnLigne!, uuid.parse(req.params.id)))); });
+  s.post('/adhesions/:id/consentement', async (req, res) => {
+    const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    const r = await ecrire(req, q => confirmerConsentement(q, req.clientEnLigne!, uuid.parse(req.params.id), code));
+    if (r instanceof Refus) throw r.erreur;
+    res.json(r);
+  });
+  s.post('/adhesions/:id/designation', async (req, res) => {
+    const { liste } = z.object({ liste: z.array(z.object({ tiersId: uuid, quotite: z.number().positive().max(100) })).min(1).max(10) }).parse(req.body);
+    res.json(await ecrire(req, q => preparerDesignation(q, req.clientEnLigne!, uuid.parse(req.params.id), liste)));
+  });
+  s.post('/adhesions/:id/designation/confirmation', async (req, res) => {
+    const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    const r = await ecrire(req, q => confirmerDesignation(q, req.clientEnLigne!, uuid.parse(req.params.id), code));
+    if (r instanceof Refus) throw r.erreur;
+    res.json(r);
   });
   // § 9.10 : carnet de santé de l'assuré (et des mineurs dont il est le représentant), accès, masquage, export
   s.get('/carnets', async (req, res) => { res.json(await carnetsGeres(getPool(), req.clientEnLigne!)); });

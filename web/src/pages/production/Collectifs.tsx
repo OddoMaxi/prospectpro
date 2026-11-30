@@ -84,6 +84,7 @@ interface Fiche {
   colleges: { id: string; code: string; libelle: string; formule: string; tarif_adulte: number; tarif_enfant: number }[];
   representants: { id: string; nom: string; telephone: string | null; fonction: string; gere_effectif: boolean; declarant: boolean }[];
   adherents: { id: string; numero_adherent: string; nom: string; date_naissance: string; college: string; date_entree: string; date_sortie: string | null; ayants_droit: number }[];
+  mouvements?: { adhesion_id: string; type: string; date_effet: string }[];
   appels: { id: string; numero: string; type: string; montant: number; montant_recu: number; statut: string; echeance: string; document_id: string | null }[];
   decompte: { code: string; libelle: string; adultes: number; enfants: number; montant: number }[];
 }
@@ -93,6 +94,7 @@ export function PageFicheCollectif() {
   const f = useDonnees<Fiche>(`/collectifs/${id}`);
   const [importer, setImporter] = useState(false);
   const [virement, setVirement] = useState<Fiche['appels'][number] | null>(null);
+  const [mvt, setMvt] = useState<{ type: 'entree' } | { type: 'sortie' | 'college'; adhesion: Fiche['adherents'][number] } | null>(null);
   const a = useAction();
   const { avis, Avis } = useAvis();
   const { peut } = useSession();
@@ -132,12 +134,14 @@ export function PageFicheCollectif() {
               <td>{ap.type === 'EMISSION' ? 'Émission' : ap.type}</td><td className="nombre">{montant(ap.montant)}</td><td className="nombre">{montant(ap.montant_recu)}</td><td>{date(ap.echeance)}</td><td><S t={STATUTS_APPEL} v={ap.statut} /></td>
               <td>{['EMIS', 'PARTIELLEMENT_PAYE'].includes(ap.statut) && peut('CONTRAT_COLLECTIF:CREER') && <button className="lien" onClick={() => setVirement(ap)}>Enregistrer un virement</button>}</td></tr>)}</tbody></table>}
       </Carte>
-      <Carte titre={`Adhérents (${x.adherents.length})`}>
+      <Carte titre={`Adhérents (${x.adherents.length})`} actions={x.statut === 'ACTIVE' && peut('CONTRAT_COLLECTIF:CREER') && <button className="bouton secondaire petit" onClick={() => setMvt({ type: 'entree' })}>+ Entrée</button>}>
         {!x.adherents.length ? <div className="vide">Aucun adhérent : importez la liste initiale (fichier modèle).</div> :
           <table className="tableau"><thead><tr><th>N°</th><th>Adhérent</th><th>Naissance</th><th>Collège</th><th>Ayants droit</th><th>Entrée</th><th>Sortie</th></tr></thead>
-            <tbody>{x.adherents.map(ad => <tr key={ad.id}><td className="code">{ad.numero_adherent}</td><td>{ad.nom}</td><td>{date(ad.date_naissance)}</td><td>{ad.college}</td><td>{ad.ayants_droit}</td><td>{date(ad.date_entree)}</td><td>{date(ad.date_sortie)}</td></tr>)}</tbody></table>}
+            <tbody>{x.adherents.map(ad => <tr key={ad.id}><td className="code">{ad.numero_adherent}</td><td>{ad.nom}</td><td>{date(ad.date_naissance)}</td><td>{ad.college}</td><td>{ad.ayants_droit}</td><td>{date(ad.date_entree)}</td><td>{date(ad.date_sortie)}</td>
+              <td className="actions-ligne">{x.statut === 'ACTIVE' && !ad.date_sortie && peut('CONTRAT_COLLECTIF:CREER') && <><button className="lien" onClick={() => setMvt({ type: 'sortie', adhesion: ad })}>Sortie</button> · <button className="lien" onClick={() => setMvt({ type: 'college', adhesion: ad })}>Collège</button></>}</td></tr>)}</tbody></table>}
       </Carte>
       {importer && <Import policeId={x.id} fermer={() => setImporter(false)} apres={m => { setImporter(false); avis(m); void f.recharger(); }} />}
+      {mvt && <Mouvement fiche={x} m={mvt} fermer={() => setMvt(null)} apres={m => { setMvt(null); avis(m); void f.recharger(); }} />}
       {virement && <Virement appel={virement} fermer={() => setVirement(null)} apres={m => { setVirement(null); avis(m); void f.recharger(); }} />}
       <Avis />
     </Page>
@@ -184,3 +188,45 @@ function Virement({ appel, fermer, apres }: { appel: Fiche['appels'][number]; fe
     </Modale>
   );
 }
+
+/** Mouvements d'effectif (PROD-RG-032, 034) : entrée datée, sortie motivée, changement de collège au 1er du mois suivant. */
+export function Mouvement({ fiche, m, fermer, apres, base = '/collectifs', jeton }: { fiche: { id: string; colleges: { code: string; libelle: string }[]; nature_lien_collectif: string };
+  m: { type: 'entree' } | { type: 'sortie' | 'college'; adhesion: { id: string; nom: string } }; fermer: () => void; apres: (m: string) => void; base?: string; jeton?: string }) {
+  const [d, setD] = useState({ nom: '', prenoms: '', dateNaissance: '', telephone: '', college: fiche.colleges[0]?.code ?? '', dateEffet: new Date().toISOString().slice(0, 10), motif: '' });
+  const a = useAction();
+  const maj = (k: keyof typeof d) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
+  const titre = m.type === 'entree' ? 'Entrée dans l\'effectif' : m.type === 'sortie' ? `Sortie de ${m.adhesion.nom}` : `Changement de collège de ${m.adhesion.nom}`;
+  const envoyer = () => a.executer(async () => {
+    if (m.type === 'entree') {
+      const r = await api<{ numeroAdherent: string; cartes: number }>('POST', `${base}/${base === '/collectifs' ? fiche.id : `contrats/${fiche.id}`}/entrees`, {
+        identite: { nom: d.nom, prenoms: d.prenoms || undefined, dateNaissance: d.dateNaissance, telephone: d.telephone || undefined }, college: d.college, natureLien: fiche.nature_lien_collectif, dateEffet: d.dateEffet }, jeton);
+      apres(`Adhérent ${r.numeroAdherent} entré, ${r.cartes} carte(s) numérique(s) émise(s) ; notice envoyée.`);
+    } else if (m.type === 'sortie') {
+      const r = await api<{ bloqueeLe: string }>('POST', `${base}/adhesions/${m.adhesion.id}/sortie`, { dateEffet: d.dateEffet, motif: d.motif }, jeton);
+      apres(`Sortie enregistrée : cartes bloquées le ${date(r.bloqueeLe)}.`);
+    } else {
+      const r = await api<{ dateEffet: string }>('POST', `${base}/adhesions/${m.adhesion.id}/college`, { college: d.college }, jeton);
+      apres(`Changement de collège au ${date(r.dateEffet)} ; la différence de prime sera reprise dans la régularisation.`);
+    }
+  });
+  return (
+    <Modale titre={titre} fermer={fermer}>
+      <div className="formulaire" style={{ ['--colonnes' as string]: 2 }}>
+        {m.type === 'entree' && <>
+          <Champ libelle="Nom"><input value={d.nom} onChange={maj('nom')} /></Champ>
+          <Champ libelle="Prénoms"><input value={d.prenoms} onChange={maj('prenoms')} /></Champ>
+          <Champ libelle="Date de naissance"><input type="date" value={d.dateNaissance} onChange={maj('dateNaissance')} /></Champ>
+          <Champ libelle="Téléphone"><input value={d.telephone} onChange={maj('telephone')} placeholder="+224…" /></Champ>
+        </>}
+        {m.type !== 'sortie' && <Champ libelle="Collège"><select value={d.college} onChange={maj('college')}>{fiche.colleges.map(c => <option key={c.code} value={c.code}>{c.code} – {c.libelle}</option>)}</select></Champ>}
+        {m.type !== 'college' && <Champ libelle="Date d'effet" aide="30 jours au plus en arrière"><input type="date" value={d.dateEffet} onChange={maj('dateEffet')} /></Champ>}
+        {m.type === 'sortie' && <Champ libelle="Motif" large><input value={d.motif} onChange={maj('motif')} placeholder="Démission, fin de contrat…" /></Champ>}
+      </div>
+      {m.type === 'entree' && <p className="doux">Nature du lien : {fiche.nature_lien_collectif}. Les droits sont ouverts à la date d'effet (carence applicable) ; la carte numérique est immédiate.</p>}
+      <MessageErreur erreur={a.erreur} />
+      <div className="boutons"><button className="bouton" disabled={a.enCours || (m.type === 'entree' && (!d.nom || !d.dateNaissance)) || (m.type === 'sortie' && d.motif.trim().length < 3)} onClick={() => void envoyer()}>Enregistrer</button>
+        <button className="bouton secondaire" onClick={fermer}>Annuler</button></div>
+    </Modale>
+  );
+}
+

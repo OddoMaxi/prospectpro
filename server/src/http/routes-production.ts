@@ -16,6 +16,7 @@ import {
 } from '../modules/production/vieContrat.js';
 import { listerImpayes, traiterImpayes, validerEnvoi } from '../modules/production/nonPaiement.js';
 import { listerAlertes, traiterAlerte } from '../modules/conformite/alertes.js';
+import { changerCollege, declarerEntree, declarerSortie, envoyerNotice } from '../modules/production/effectif.js';
 import { ajouterAdherent, emettreAppelPrime, ficheCollectif, importerListe, listerCollectifs, proposerContratCollectif, recevoirPaiementAppel } from '../modules/production/collectif.js';
 import { droit, ecrire } from './socle.js';
 
@@ -270,6 +271,24 @@ export function routesProduction(): Router {
     res.json(await ecrire(req, q => importerListe(q, req.acteur, uuid.parse(req.params.id), contenu)));
   });
   r.post('/collectifs/:id/appels', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => { res.status(201).json(await ecrire(req, q => emettreAppelPrime(q, req.acteur, uuid.parse(req.params.id)))); });
+  // Mouvements d'effectif déclarés par le gestionnaire (PROD-RG-032, 034)
+  const identite = z.object({ nom: z.string().min(1).max(80), prenoms: z.string().max(120).optional(), dateNaissance: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), telephone: z.string().max(20).optional() });
+  const entree = z.object({ tiersId: uuid.optional(), identite: identite.optional(), college: z.string().max(10), natureLien: z.string().max(60), dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    ayantsDroit: z.array(z.object({ tiersId: uuid.optional(), identite: identite.optional(), qualite: z.enum(['CONJOINT', 'ENFANT']) })).max(15).optional() });
+  const sortie = z.object({ dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), motif: z.string().min(3).max(200) });
+  r.post('/collectifs/:id/entrees', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const d = entree.parse(req.body);
+    res.status(201).json(await ecrire(req, q => declarerEntree(q, req.acteur, { utilisateurId: req.acteur.utilisateurId! }, uuid.parse(req.params.id), d)));
+  });
+  r.post('/collectifs/adhesions/:id/sortie', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const d = sortie.parse(req.body);
+    res.json(await ecrire(req, q => declarerSortie(q, req.acteur, { utilisateurId: req.acteur.utilisateurId! }, uuid.parse(req.params.id), d)));
+  });
+  r.post('/collectifs/adhesions/:id/college', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const { college } = z.object({ college: z.string().min(1).max(10) }).parse(req.body);
+    res.json(await ecrire(req, q => changerCollege(q, req.acteur, { utilisateurId: req.acteur.utilisateurId! }, uuid.parse(req.params.id), college)));
+  });
+  r.post('/collectifs/adhesions/:id/notice', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => { res.json({ documentId: await ecrire(req, q => envoyerNotice(q, req.acteur, uuid.parse(req.params.id))) }); });
   r.post('/collectifs/appels/:id/paiements', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
     const d = z.object({ montant: z.number().int().positive(), moyen: z.enum(['BANQUE', 'MONNAIE_ELECTRONIQUE']), banque: z.string().min(1).max(20), reference: z.string().min(2).max(80) }).parse(req.body);
     res.json(await ecrire(req, q => recevoirPaiementAppel(q, req.acteur, uuid.parse(req.params.id), d)));

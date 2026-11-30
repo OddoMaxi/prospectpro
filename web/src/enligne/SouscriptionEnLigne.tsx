@@ -8,6 +8,7 @@ import { api, date, ErreurApi, montant } from '../noyau/api';
 import { CarteNumeriqueVue, type CarteNumerique } from '../pages/sante/Cartes';
 import { SoldesVue, type SoldesPersonne } from '../pages/sante/Consommation';
 import { DetailEntree, type Entree } from '../prestataire/Carnet';
+import { Mouvement } from '../pages/production/Collectifs';
 
 const CLE = 'prospectpro.enligne';
 const lire = () => { try { return JSON.parse(sessionStorage.getItem(CLE) ?? 'null') as { jeton: string; nom: string } | null; } catch { return null; } };
@@ -123,6 +124,8 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {!!espace?.polices.length && <MesCartes />}
     {!!espace?.polices.length && <MaConsommation />}
     {!!espace?.polices.length && <MesOrdonnances />}
+    {espace && <MonEntreprise />}
+    {espace && <MesAdhesions />}
     {!!espace?.polices.length && <CodeSecours />}
     {!!espace?.polices.length && <Teleconsultation />}
     {!!espace?.polices.length && <MonCarnet />}
@@ -416,6 +419,79 @@ function CodeSecours() {
     <div className="el-actions"><button className="bouton" disabled={d.code.length !== 6} onClick={() => void api('POST', `/public/en-ligne/cartes/${d.carteId}/code-secours`, { code: d.code }, session?.jeton)
       .then(() => { setMessage({ ok: true, texte: 'Code de secours enregistré.' }); setD({ ...d, code: '' }); }).catch(e => setMessage({ ok: false, texte: (e as Error).message }))}>Enregistrer le code</button>
       <a className="bouton secondaire" href="/annuaire">Annuaire des partenaires</a></div>
+  </section>;
+}
+
+/** § 8.6 : profil entreprise du représentant habilité – effectif, mouvements, appels, paiements, rapports anonymes. */
+function MonEntreprise() {
+  const session = lire();
+  const j = session?.jeton;
+  const [contrats, setContrats] = useState<{ id: string; numero: string; souscripteur: string; gere_effectif: boolean; adherents: number }[]>([]);
+  const [choix, setChoix] = useState<string | null>(null);
+  const [x, setX] = useState<{ id: string; numero: string; souscripteur: string; nature_lien_collectif: string; colleges: { code: string; libelle: string }[];
+    adherents: { id: string; numero_adherent: string; nom: string; college: string; date_entree: string; date_sortie: string | null; ayants_droit: number; carte: string | null; mouvement_en_attente: string | null }[];
+    appels: { id: string; numero: string; montant: number; montant_recu: number; statut: string; echeance: string }[]; paiements: { cree_le: string; montant: number; reference_externe: string; appel: string }[];
+    rapport: { code: string; libelle: string; personnes: number; consomme: number; prestations: number }[] } | null>(null);
+  const [mvt, setMvt] = useState<{ type: 'entree' } | { type: 'sortie' | 'college'; adhesion: { id: string; nom: string } } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const charger = useCallback((id: string) => { setChoix(id); void api<NonNullable<typeof x>>('GET', `/public/en-ligne/entreprise/contrats/${id}`, undefined, j).then(setX).catch(() => setX(null)); }, [j]);
+  useEffect(() => { void api<typeof contrats>('GET', '/public/en-ligne/entreprise/contrats', undefined, j).then(l => { const g = l.filter(c => c.gere_effectif); setContrats(g); if (g[0]) charger(g[0].id); }).catch(() => undefined); }, [j, charger]);
+  if (!contrats.length) return null;
+  const fr = (d: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
+  return <section className="el-carte"><h2>Mon entreprise</h2>
+    {contrats.length > 1 && <div className="el-onglets">{contrats.map(c => <button key={c.id} className={choix === c.id ? 'actif' : ''} onClick={() => charger(c.id)}>{c.souscripteur}</button>)}</div>}
+    {message && <div className="message succes">{message}</div>}
+    {x && <>
+      <p><b>{x.souscripteur}</b> – contrat {x.numero} · {x.adherents.filter(a => !a.date_sortie).length} adhérent(s)</p>
+      <div className="el-actions"><button className="bouton" onClick={() => setMvt({ type: 'entree' })}>Déclarer une entrée</button></div>
+      <table className="tableau"><thead><tr><th>N°</th><th>Adhérent</th><th>Collège</th><th>Ayants droit</th><th>Carte</th><th>Entrée</th><th>Sortie</th><th /></tr></thead>
+        <tbody>{x.adherents.map(a => <tr key={a.id}><td className="code">{a.numero_adherent}</td><td>{a.nom}{a.mouvement_en_attente ? <><br /><small className="doux">{a.mouvement_en_attente.toLowerCase().replace('_', ' ')}</small></> : null}</td>
+          <td>{a.college}</td><td>{a.ayants_droit}</td><td className="code">{a.carte ?? '—'}</td><td>{fr(a.date_entree)}</td><td>{fr(a.date_sortie)}</td>
+          <td>{!a.date_sortie && <><button className="lien" onClick={() => setMvt({ type: 'sortie', adhesion: a })}>Sortie</button> · <button className="lien" onClick={() => setMvt({ type: 'college', adhesion: a })}>Collège</button></>}</td></tr>)}</tbody></table>
+      <h3>Appels de prime et paiements</h3>
+      <ul className="el-acces">{x.appels.map(a => <li key={a.id}>{a.numero} · {montant(a.montant)} GNF · reçu {montant(a.montant_recu)} · échéance {fr(a.echeance)} · {a.statut.toLowerCase().replace('_', ' ')}</li>)}
+        {x.paiements.map((p, i) => <li key={i}>Virement {p.reference_externe} du {fr(p.cree_le)} : {montant(p.montant)} GNF ({p.appel})</li>)}</ul>
+      <h3>Rapport anonyme</h3>
+      <table className="tableau"><thead><tr><th>Collège</th><th>Personnes couvertes</th><th>Prestations</th><th className="nombre">Montant pris en charge</th></tr></thead>
+        <tbody>{x.rapport.map(r => <tr key={r.code}><td>{r.code} – {r.libelle}</td><td>{r.personnes}</td><td>{r.prestations}</td><td className="nombre">{montant(r.consomme)}</td></tr>)}</tbody></table>
+      <p className="doux">Données agrégées par collège : aucune information médicale nominative n'est communiquée à l'employeur.</p>
+    </>}
+    {mvt && x && <Mouvement fiche={x} m={mvt} base="/public/en-ligne/entreprise" jeton={j} fermer={() => setMvt(null)} apres={m => { setMvt(null); setMessage(m); charger(x.id); }} />}
+  </section>;
+}
+
+/** PROD-RG-035, 037 : adhésions de l'assuré – notice, consentement à la garantie décès, désignation déléguée. */
+function MesAdhesions() {
+  const session = lire();
+  const j = session?.jeton;
+  const [l, setL] = useState<{ id: string; numero_adherent: string; police: string; souscripteur: string; designation_deleguee: boolean; clause_collective: string; notice_document_id: string | null; consenti: boolean; beneficiaires: { nom: string; quotite: number }[] | null }[]>([]);
+  const [code, setCode] = useState<{ id: string; type: 'consentement' | 'designation'; envoyeA: string } | null>(null);
+  const [saisie, setSaisie] = useState('');
+  const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  const charger = useCallback(() => void api<typeof l>('GET', '/public/en-ligne/adhesions', undefined, j).then(setL).catch(() => setL([])), [j]);
+  useEffect(() => { charger(); }, [charger]);
+  if (!l.length) return null;
+  const erreur = (e: unknown) => setMessage({ ok: false, texte: (e as Error).message });
+  const notice = async (id: string) => {
+    const r = await fetch(`/api/public/en-ligne/adhesions/${id}/notice`, { headers: { Authorization: `Bearer ${j}` } });
+    if (r.ok) window.open(URL.createObjectURL(await r.blob()), '_blank');
+  };
+  return <section className="el-carte"><h2>Mes adhésions</h2>
+    {message && <div className={`message ${message.ok ? 'succes' : 'erreur'}`}>{message.texte}</div>}
+    {l.map(a => <div key={a.id} className="el-prescription">
+      <b>{a.souscripteur}</b> – contrat {a.police}, adhérent {a.numero_adherent}
+      <div className="el-actions">{a.notice_document_id && <button className="lien" onClick={() => void notice(a.id)}>Lire la notice d'information</button>}</div>
+      <div>Garantie décès : {a.consenti ? 'consentement donné' : <>consentement non donné – la garantie décès n'est pas accordée.{' '}
+        <button className="lien" onClick={() => void api<{ envoyeA: string }>('POST', `/public/en-ligne/adhesions/${a.id}/consentement/code`, undefined, j).then(r => setCode({ id: a.id, type: 'consentement', envoyeA: r.envoyeA })).catch(erreur)}>Donner mon consentement</button></>}</div>
+      <div>Bénéficiaires : {a.beneficiaires?.length ? a.beneficiaires.map(b => `${b.nom} (${b.quotite} %)`).join(', ') : `clause collective – ${a.clause_collective}`}
+        {!a.designation_deleguee && <small className="doux"> · désignation nominative non autorisée par le souscripteur</small>}</div>
+    </div>)}
+    {code && <div className="el-prescription">
+      <p>Code envoyé au {code.envoyeA}. En le saisissant, vous donnez votre consentement écrit à la garantie décès sur votre tête (art. 193).</p>
+      <div className="champ"><label>Code</label><input inputMode="numeric" maxLength={6} value={saisie} onChange={e => setSaisie(e.target.value.replace(/\D/g, ''))} /></div>
+      <div className="el-actions"><button className="bouton" disabled={saisie.length !== 6} onClick={() => void api('POST', `/public/en-ligne/adhesions/${code.id}/consentement`, { code: saisie }, j)
+        .then(() => { setCode(null); setSaisie(''); setMessage({ ok: true, texte: 'Consentement enregistré : la garantie décès vous est accordée.' }); charger(); }).catch(erreur)}>Confirmer</button></div>
+    </div>}
   </section>;
 }
 

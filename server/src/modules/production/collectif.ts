@@ -30,6 +30,7 @@ import { taxesSur } from '../catalogue/service.js';
 import { tresorerieDe, type Moyen } from '../finances/tresorerie.js';
 import { creerCartes } from '../sante/cartes.js';
 import { calculerCommissions } from './emission.js';
+import { envoyerNotice } from './effectif.js';
 import { compteCommissions as compteCommissionsDe } from './avenants.js';
 
 const gnf = (n: number) => `${n.toLocaleString('fr-FR').replace(/ /g, ' ')} GNF`;
@@ -260,6 +261,27 @@ export async function recevoirPaiementAppel(q: Executant, acteur: Acteur, appelI
 
 // ---------------------------------------------------------------- émission (EVT-19)
 
+/**
+ * Garanties de chaque personne sans garantie souscrite, selon la formule de son collège ; décès accordé seulement avec
+ * le consentement écrit de l'adhérent (PROD-RG-035) ; rôle d'assuré.
+ */
+export async function souscrireGaranties(q: Executant, acteur: Acteur, policeId: string, dateEffet: string, adhesionId?: string) {
+  const personnes = (await q.query<{ id: string; tiers_id: string; formule_id: string; consenti: boolean }>(
+    `SELECT pa.id, pa.tiers_id, co.formule_id, EXISTS (SELECT 1 FROM consentement_assure c WHERE c.police_assure_id = pa.id AND c.type = 'GARANTIE_DECES') AS consenti
+       FROM police_assure pa JOIN adhesion ad ON ad.id = pa.adhesion_id JOIN college co ON co.id = ad.college_id
+      WHERE pa.police_id = $1 AND ($2::uuid IS NULL OR ad.id = $2) AND NOT EXISTS (SELECT 1 FROM garantie_souscrite gs WHERE gs.police_assure_id = pa.id)`, [policeId, adhesionId ?? null])).rows;
+  for (const pa of personnes) {
+    const garanties = (await q.query<{ id: string; type: string; capital: string | null }>('SELECT id, type, capital FROM garantie WHERE formule_id = $1 AND supprime_le IS NULL', [pa.formule_id])).rows;
+    for (const g of garanties) {
+      const refus = g.type === 'DECES' && !pa.consenti ? 'Consentement écrit de l\'adhérent à la garantie décès non recueilli (art. 193)' : null;
+      await q.query('INSERT INTO garantie_souscrite (police_assure_id, garantie_id, accordee, motif_refus, capital) VALUES ($1,$2,$3,$4,$5)', [pa.id, g.id, !refus, refus, g.type === 'DECES' ? g.capital : null]);
+    }
+    const role = await q.query(`SELECT 1 FROM tiers_role WHERE tiers_id = $1 AND role = 'ASSURE' AND date_fin IS NULL`, [pa.tiers_id]);
+    if (!role.rowCount) await attribuerRole(q, acteur, { tiersId: pa.tiers_id, role: 'ASSURE', dateDebut: dateEffet });
+  }
+  return personnes;
+}
+
 async function emettreCollectif(q: Executant, acteur: Acteur, policeId: string, appelId: string) {
   const p = await lirePolice(q, policeId, true);
   enProposition(p);
@@ -277,19 +299,7 @@ async function emettreCollectif(q: Executant, acteur: Acteur, policeId: string, 
   await q.query('UPDATE police_assure SET date_entree = GREATEST(date_entree, $2) WHERE police_id = $1', [policeId, dateEffet]);
   await q.query('UPDATE adhesion SET date_entree = GREATEST(date_entree, $2) WHERE police_id = $1', [policeId, dateEffet]);
 
-  // Garanties de chaque personne selon la formule de son collège ; décès accordé seulement avec le consentement de l'adhérent (PROD-RG-035)
-  const personnes = (await q.query<{ id: string; tiers_id: string; formule_id: string; consenti: boolean }>(
-    `SELECT pa.id, pa.tiers_id, co.formule_id, EXISTS (SELECT 1 FROM consentement_assure c WHERE c.police_assure_id = pa.id AND c.type = 'GARANTIE_DECES') AS consenti
-       FROM police_assure pa JOIN adhesion ad ON ad.id = pa.adhesion_id JOIN college co ON co.id = ad.college_id WHERE pa.police_id = $1`, [policeId])).rows;
-  for (const pa of personnes) {
-    const garanties = (await q.query<{ id: string; type: string; capital: string | null }>('SELECT id, type, capital FROM garantie WHERE formule_id = $1 AND supprime_le IS NULL', [pa.formule_id])).rows;
-    for (const g of garanties) {
-      const refus = g.type === 'DECES' && !pa.consenti ? 'Consentement écrit de l\'adhérent à la garantie décès non recueilli (art. 193)' : null;
-      await q.query('INSERT INTO garantie_souscrite (police_assure_id, garantie_id, accordee, motif_refus, capital) VALUES ($1,$2,$3,$4,$5)', [pa.id, g.id, !refus, refus, g.type === 'DECES' ? g.capital : null]);
-    }
-    const role = await q.query(`SELECT 1 FROM tiers_role WHERE tiers_id = $1 AND role = 'ASSURE' AND date_fin IS NULL`, [pa.tiers_id]);
-    if (!role.rowCount) await attribuerRole(q, acteur, { tiersId: pa.tiers_id, role: 'ASSURE', dateDebut: dateEffet });
-  }
+  const personnes = await souscrireGaranties(q, acteur, policeId, dateEffet);
 
   // Souscripteur, intervenants et commissions (COM-RG-041 : acquises à l'encaissement)
   const roleClient = (await q.query<{ compte_auxiliaire_id: string | null }>(`SELECT compte_auxiliaire_id FROM tiers_role WHERE tiers_id = $1 AND role = 'SOUSCRIPTEUR' AND date_fin IS NULL`, [p.souscripteur_id])).rows[0];
@@ -347,6 +357,8 @@ async function emettreCollectif(q: Executant, acteur: Acteur, policeId: string, 
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'police', objetId: policeId, apres: { numero, collectif: true, quittance: numeroQuittance, primeTotale: x.total, effectif: personnes.length } });
   // SAN-RG-011 : une carte numérique par personne couverte (numéro police – adhérent – rang)
   const cartes = await creerCartes(q, acteur, policeId);
+  // PROD-RG-035 : notice d'information et demande de consentement à chaque adhérent
+  for (const ad of (await q.query<{ id: string }>('SELECT id FROM adhesion WHERE police_id = $1 AND date_sortie IS NULL', [policeId])).rows) await envoyerNotice(q, acteur, ad.id);
   await publier(q, acteur, { type: 'PAIEMENT_COLLECTIF_RECU', objet: { type: 'police', id: policeId }, charge: { numero, appel: ap.numero, montant: x.total }, cleIdempotence: `police:${policeId}:emise` });
   if (p.telephone) await notifier(q, { tiersId: p.souscripteur_id, code: 'POLICE_EMISE', canal: 'SMS', adresse: p.telephone, objet: { type: 'police', id: policeId },
     variables: { police: numero, date_effet: fr(dateEffet), prime: gnf(x.total) } }).catch(() => undefined);
