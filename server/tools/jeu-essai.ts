@@ -301,6 +301,13 @@ console.log('Prises en charge et facturation : une clôturée avec ordonnance et
   const cr = (await tele.creneauxDisponibles(getPool()))[1]!;
   const kKeita = (await getPool().query(`SELECT c.id, p.souscripteur_id FROM carte_assure c JOIN police_assure pa ON pa.id = c.police_assure_id JOIN police p ON p.id = pa.police_id WHERE p.id = $1 AND c.statut = 'ACTIVE' LIMIT 1`, [polices[1]!.policeId])).rows[0];
   await transaction(null, q => tele.reserverRdv(q, new Acteur(null), { creneauId: cr.id, carteId: kKeita.id, motif: 'Toux depuis une semaine', clientTiersId: kKeita.souscripteur_id }));
+  // Annuaire et mode dégradé : localisation des structures, numéro et PIN de la clinique (PIN 4821)
+  const officineId = (await getPool().query(`SELECT p.id FROM prestataire p JOIN tiers t ON t.id = p.tiers_id WHERE t.nom = 'PHARMACIE CAMAYENNE'`)).rows[0].id;
+  await transaction(gestS.utilisateurId, q => pres.modifierPrestataire(q, gestS, ex.prestataire_id, { ville: 'Conakry', quartier: 'Kaloum', telephoneModeDegrade: '+224628001199' }));
+  await transaction(gestS.utilisateurId, q => pres.modifierPrestataire(q, gestS, officineId, { ville: 'Conakry', quartier: 'Camayenne', latitude: 9.5336, longitude: -13.6801 }));
+  const adminClinique = new Acteur((await getPool().query(`SELECT id FROM utilisateur WHERE identifiant = 'admin.clinique'`)).rows[0].id);
+  const degrade = await import('../src/modules/sante/modeDegrade.js');
+  await transaction(adminClinique.utilisateurId, q => degrade.definirPin(q, adminClinique, '4821'));
   // Facture mensuelle de la clinique (préparée le 1er du mois ; ici pour le mois en cours)
   const fac = await import('../src/modules/sante/factures.js');
   await transaction(null, q => fac.etablirFacturesMensuelles(q, new Acteur(null), aujourdhui().slice(0, 7)));

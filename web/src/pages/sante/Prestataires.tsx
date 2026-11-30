@@ -74,7 +74,7 @@ function NouveauPrestataire({ fermer }: { fermer: () => void }) {
 interface Professionnel { exercice_id: string; professionnel_id: string; nom: string; profession: string; specialite: string | null; numero_ordre: string; agree_le: string | null; statut_professionnel: string; teleconsultation: boolean; identifiant: string; statut_compte: string; actif: boolean; profil: string | null; derniere_connexion: string | null }
 interface Fiche {
   id: string; code: string; nom: string; type: string; type_libelle: string; statut: string; telephone: string | null; adresse: string | null; code_tiers: string; tiers_id: string;
-  convention_document_id: string | null; administrateur: string | null; statut_administrateur: string | null; latitude: number | null; longitude: number | null; telephone_mode_degrade: string | null;
+  convention_document_id: string | null; administrateur: string | null; statut_administrateur: string | null; latitude: number | null; longitude: number | null; telephone_mode_degrade: string | null; ville: string | null; quartier: string | null;
   options: { option: string; actif: boolean }[]; tarifs: { id: string; acte_code: string | null; medicament_code: string | null; forfait_code: string | null; libelle: string; tarif: number; date_effet: string }[];
   professionnels: Professionnel[]; coordonneesVerifiees: number; professions: string[];
 }
@@ -115,7 +115,8 @@ export function PageFichePrestataire() {
             onChange={e => void action.executer(() => api('POST', `/sante/prestataires/${p.id}/options`, { option: o, actif: e.target.checked })).then(() => f.recharger())} /> {l}</label>; })}</Carte>
         <Carte titre="Administrateur et contact"><dl className="details"><dt>Administrateur</dt><dd>{p.administrateur ? <>{p.administrateur} {p.statut_administrateur && <CompteStatut s={p.statut_administrateur} />}</> : '—'}</dd>
           <dt>Téléphone</dt><dd>{p.telephone ?? '—'}</dd><dt>Adresse</dt><dd>{p.adresse ?? '—'}</dd><dt>Mode dégradé</dt><dd>{p.telephone_mode_degrade ?? '—'}</dd>
-          <dt>Professions admises</dt><dd>{p.professions.map(x => PROFESSIONS[x] ?? x).join(', ')}</dd></dl></Carte>
+          <dt>Professions admises</dt><dd>{p.professions.map(x => PROFESSIONS[x] ?? x).join(', ')}</dd></dl>
+          {peut('PRESTATAIRES:MODIFIER') && <Localisation p={p} apres={() => { avis('Fiche mise à jour.'); void f.recharger(); }} />}</Carte>
       </div>}
       {onglet === 'tarifs' && <Carte titre="Tarifs conventionnés (SAN-RG-003)" actions={peut('PRESTATAIRES:CREER') && <button className="bouton secondaire petit" onClick={() => setTarif(true)}>+ Tarif</button>}>
         {!p.tarifs.length ? <div className="vide">Aucun tarif.</div> :
@@ -329,5 +330,27 @@ function ImportNomenclature({ nature, fermer, apres }: { nature: 'actes' | 'medi
           .then(r => { if (!r) return; if (r.erreurs.length) setErreurs(r.erreurs); else apres(`${r.importees} ligne(s) importée(s).`); })}>Importer</button></div>
     </Modale>
   );
+}
+
+/** Annuaire et mode dégradé (SAN-RG-061, 080) : ville, quartier, localisation, numéro enregistré du mode dégradé. */
+function Localisation({ p, apres }: { p: { id: string; ville: string | null; quartier: string | null; latitude: number | null; longitude: number | null; telephone_mode_degrade: string | null }; apres: () => void }) {
+  const [d, setD] = useState({ ville: p.ville ?? '', quartier: p.quartier ?? '', latitude: p.latitude?.toString() ?? '', longitude: p.longitude?.toString() ?? '', telephoneModeDegrade: p.telephone_mode_degrade ?? '' });
+  const a = useAction();
+  const maj = (k: keyof typeof d) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
+  return (<div style={{ marginTop: 12 }}>
+    <h3>Annuaire et mode dégradé</h3>
+    <div className="formulaire" style={{ ['--colonnes' as string]: 2 }}>
+      <Champ libelle="Ville"><input value={d.ville} onChange={maj('ville')} /></Champ>
+      <Champ libelle="Quartier"><input value={d.quartier} onChange={maj('quartier')} /></Champ>
+      <Champ libelle="Latitude"><input value={d.latitude} onChange={maj('latitude')} /></Champ>
+      <Champ libelle="Longitude"><input value={d.longitude} onChange={maj('longitude')} /></Champ>
+      <Champ libelle="Numéro du mode dégradé" aide="Seul numéro accepté pour ouvrir une prise en charge par SMS" large><input value={d.telephoneModeDegrade} onChange={maj('telephoneModeDegrade')} placeholder="+224…" /></Champ>
+    </div>
+    <MessageErreur erreur={a.erreur} />
+    <div className="boutons"><button className="bouton secondaire petit" disabled={a.enCours} onClick={() => void a.executer(async () => {
+      await api('PATCH', `/sante/prestataires/${p.id}`, { ville: d.ville || null, quartier: d.quartier || null, latitude: d.latitude ? Number(d.latitude) : null, longitude: d.longitude ? Number(d.longitude) : null, telephoneModeDegrade: d.telephoneModeDegrade || null });
+      apres();
+    })}>Enregistrer</button></div>
+  </div>);
 }
 

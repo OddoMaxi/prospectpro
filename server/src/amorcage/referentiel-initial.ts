@@ -343,6 +343,7 @@ export const MODELES_NOTIFICATION: { code: string; canal: string; contenu: strin
   { code: 'CARTE_REVOQUEE', canal: 'SMS', contenu: 'Prospect Pro : la carte {{carte}} de {{assure}} est révoquée ({{motif}}). Une nouvelle carte numérique est disponible dans votre espace.' },
   { code: 'CODE_PRISE_EN_CHARGE', canal: 'SMS', contenu: 'Prospect Pro : code {{code}} pour ouvrir la prise en charge de {{assure}} chez {{prestataire}}. Ne le donnez qu\'au professionnel de santé qui vous reçoit. Valable 10 minutes.' },
   { code: 'PEC_URGENCE', canal: 'SMS', contenu: 'Prospect Pro : une prise en charge d\'urgence ({{numero}}) a été ouverte pour {{assure}} chez {{prestataire}}. Confirmez-la dès que possible avec le code qui vous sera envoyé, ou appelez la Compagnie.' },
+  { code: 'REPONSE_PASSERELLE', canal: 'SMS', contenu: '{{texte}}' },
   { code: 'RDV_TELECONSULTATION', canal: 'SMS', contenu: 'Prospect Pro : téléconsultation {{numero}} le {{quand}} avec {{medecin}} ({{structure}}). Le médecin vous appellera par WhatsApp vidéo ; gardez votre carte et votre téléphone.{{ticket}} {{avertissement}} Annulation libre jusqu\'à 2 heures avant.' },
   { code: 'RAPPEL_TELECONSULTATION', canal: 'SMS', contenu: 'Prospect Pro : rappel de votre téléconsultation {{numero}} le {{quand}}. Le médecin vous appellera par WhatsApp vidéo.' },
   { code: 'RESULTAT_PRESCRIPTEUR', canal: 'SMS', contenu: 'Prospect Pro : les résultats du bon {{bon}} sont déposés au carnet par {{structure}}. Consultez-les lors de la prochaine prise en charge du patient.' },

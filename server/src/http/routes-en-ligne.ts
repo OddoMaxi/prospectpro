@@ -8,6 +8,8 @@
  */
 import { prescriptionsDuClient } from '../modules/sante/ordonnances.js';
 import { annulerRdv, creneauxDisponibles, rdvDuClient, reserverRdv, AVERTISSEMENT } from '../modules/sante/teleconsultation.js';
+import { annuaire } from '../modules/sante/annuaire.js';
+import { definirCodeSecours, recevoirMessage } from '../modules/sante/modeDegrade.js';
 import { carnetDuClient, carnetsGeres, exporterCarnet, masquer } from '../modules/sante/carnet.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
@@ -63,6 +65,23 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
   });
 
   // Confirmation de l'opérateur de monnaie électronique (rappel signé)
+  // SAN-RG-062 : annuaire public des partenaires (QR code au verso de la carte), sans connexion
+  r.get('/public/annuaire', async (req, res) => {
+    const f = z.object({ ville: z.string().max(80).optional(), quartier: z.string().max(80).optional(), type: z.string().max(40).optional(), specialite: z.string().max(60).optional(),
+      option: z.string().max(40).optional(), recherche: z.string().max(80).optional() }).parse(req.query);
+    const types = (await getPool().query(`SELECT code, libelle FROM type_prestataire ORDER BY libelle`)).rows;
+    res.json({ structures: await annuaire(getPool(), f), types });
+  });
+  // § 9.13 : passerelle SMS / USSD entrante (mode dégradé, annuaire par SMS), messages signés par la passerelle
+  r.post('/public/passerelle/messages', express.raw({ type: '*/*', limit: '16kb' }), async (req, res) => {
+    if (!config.SMS_PASSERELLE_SECRET) throw new ErreurMetier('INTERFACE_INACTIVE', 'Passerelle SMS non configurée', 503);
+    const corps = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+    const attendue = createHmac('sha256', config.SMS_PASSERELLE_SECRET).update(corps).digest('hex');
+    const recue = String(req.get('x-signature') ?? '');
+    if (recue.length !== attendue.length || !timingSafeEqual(Buffer.from(recue), Buffer.from(attendue))) throw new ErreurMetier('SIGNATURE_INVALIDE', 'Signature invalide', 401);
+    const d = z.object({ de: z.string().min(6).max(20), texte: z.string().min(1).max(320), canal: z.enum(['SMS', 'USSD']).default('SMS') }).parse(JSON.parse(corps.toString('utf8')));
+    res.json(await ecrire(req, q => recevoirMessage(q, d)));
+  });
   r.post('/public/paiements/operateur', express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
     if (!config.PAIEMENT_OPERATEUR_SECRET) throw new ErreurMetier('INTERFACE_INACTIVE', 'Interface de l\'opérateur non configurée', 503);
     const corps = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
@@ -181,6 +200,15 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
     const { masque } = z.object({ masque: z.boolean() }).parse(req.body);
     await ecrire(req, q => masquer(q, req.clientEnLigne!, uuid.parse(req.params.id), masque));
     res.status(204).end();
+  });
+  s.post('/cartes/:id/code-secours', async (req, res) => {
+    const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    await ecrire(req, q => definirCodeSecours(q, req.clientEnLigne!, uuid.parse(req.params.id), code));
+    res.status(204).end();
+  });
+  s.get('/annuaire', async (req, res) => {
+    const f = z.object({ ville: z.string().max(80).optional(), quartier: z.string().max(80).optional(), type: z.string().max(40).optional(), specialite: z.string().max(60).optional(), option: z.string().max(40).optional(), recherche: z.string().max(80).optional() }).parse(req.query);
+    res.json(await annuaire(getPool(), f));
   });
   s.post('/cartes/:id/perte', async (req, res) => {
     const id = uuid.parse(req.params.id);

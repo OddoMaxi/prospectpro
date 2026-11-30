@@ -27,6 +27,7 @@ import { carnetPourCompagnie, deposerResultat, ecrire as ecrireCarnet, lireCarne
 import {
   annulerRdv, cloturerTeleconsultation, demarrer as demarrerTeleconsultation, lancerAppel, marquerRembourse, monAgenda, publierCreneaux, rendreIndisponible, terminerAppel,
 } from '../modules/sante/teleconsultation.js';
+import { definirPin } from '../modules/sante/modeDegrade.js';
 import { dispenser, prescrire, prescrireExamens, prescriptionsDeLaPec, retirerDispensation } from '../modules/sante/ordonnances.js';
 import { droit, ecrire } from './socle.js';
 
@@ -70,7 +71,7 @@ export function routesSante(): Router {
   });
   r.get('/sante/prestataires/:id', droit('PRESTATAIRES', 'CONSULTER'), async (req, res) => { res.json(await fichePrestataire(getPool(), uuid.parse(req.params.id))); });
   r.patch('/sante/prestataires/:id', droit('PRESTATAIRES', 'MODIFIER'), async (req, res) => {
-    const d = z.object({ conventionDocumentId: uuid.optional(), latitude: z.number().nullable().optional(), longitude: z.number().nullable().optional(), horaires: z.record(z.string(), z.string()).nullable().optional(), telephoneModeDegrade: z.string().max(20).nullable().optional() }).parse(req.body);
+    const d = z.object({ conventionDocumentId: uuid.optional(), latitude: z.number().nullable().optional(), longitude: z.number().nullable().optional(), horaires: z.record(z.string(), z.string()).nullable().optional(), telephoneModeDegrade: z.string().max(20).nullable().optional(), ville: z.string().max(80).nullable().optional(), quartier: z.string().max(80).nullable().optional() }).parse(req.body);
     await ecrire(req, q => modifierPrestataire(q, req.acteur, uuid.parse(req.params.id), d));
     res.status(204).end();
   });
@@ -342,6 +343,12 @@ export function routesSante(): Router {
   });
   r.post('/portail/rendez-vous/:id/remboursement-tm', droit('SOINS', 'CREER'), async (req, res) => {
     await ecrire(req, q => marquerRembourse(q, req.acteur, uuid.parse(req.params.id)));
+    res.status(204).end();
+  });
+  // Mode dégradé (§ 9.13) : l'administrateur fixe le PIN de la structure
+  r.post('/portail/mode-degrade/pin', droit('MA_STRUCTURE', 'MODIFIER'), async (req, res) => {
+    const { pin } = z.object({ pin: z.string().regex(/^\d{4,6}$/) }).parse(req.body);
+    await ecrire(req, q => definirPin(q, req.acteur, pin));
     res.status(204).end();
   });
   r.post('/portail/accords/:id/complement', droit('SOINS', 'CREER'), async (req, res) => {

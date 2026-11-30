@@ -175,7 +175,7 @@ export async function imprimerCarte(q: Executant, acteur: Acteur, carteId: strin
   const souscripteur = (await q.query<{ n: string }>(`SELECT trim(COALESCE(prenoms, '') || ' ' || nom) AS n FROM tiers WHERE id = $1`, [c.souscripteur_id])).rows[0]!.n;
   const doc = await genererDocument(q, acteur, { modeleCode: 'CARTE_ASSURE', typeDocument: 'CARTE_ASSURE', objet: { type: 'carte_assure', id: carteId }, variables: {
     assure: c.assure, carte: c.numero, police: c.police, souscripteur, serie: c.numero_serie, validite: fr(validite), jeton: c.jeton_qr,
-    groupe: c.groupe_sanguin ? `Groupe sanguin : ${c.groupe_sanguin}` : '', annuaire: 'annuaire public des partenaires', telephone_compagnie: 'voir votre espace assuré',
+    groupe: c.groupe_sanguin ? `Groupe sanguin : ${c.groupe_sanguin}` : '', annuaire: 'annuaire public des partenaires (/annuaire)', telephone_compagnie: 'voir votre espace assuré',
   } });
   await q.query(`UPDATE carte_assure SET production = 'IMPRIMEE', validite_support = $2, imprimee_le = now() WHERE id = $1`, [carteId, validite]);
   await journaliser(q, { ...acteur.trace(), action: 'MODIFICATION', objetType: 'carte_assure', objetId: carteId, apres: { production: 'IMPRIMEE', document: doc.id, validite } });

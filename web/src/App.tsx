@@ -1,4 +1,5 @@
 /** Routes du back-office ; toute page hors connexion exige une session ouverte. */
+import { PageAnnuaire } from './enligne/Annuaire';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Coquille } from './noyau/Coquille';
 import { Chargement, Message, Page } from './noyau/composants';
@@ -56,6 +57,7 @@ export function App() {
       <Route path="/connexion" element={<Connexion />} />
       <Route path="/verification/carte/:jeton" element={<PageVerificationCarte />} />
       <Route path="/souscrire" element={<SouscriptionEnLigne />} />
+      <Route path="/annuaire" element={<PageAnnuaire />} />
       <Route path="/agent/*" element={moi ? <ApplicationAgent /> : <Navigate to="/connexion" replace state={{ depuis: lieu.pathname }} />} />
       <Route path="/prestataire/*" element={moi ? <PortailPrestataire /> : <Navigate to="/connexion" replace state={{ depuis: lieu.pathname }} />} />
       <Route element={moi ? <Coquille /> : <Navigate to="/connexion" replace state={{ depuis: lieu.pathname }} />}>

@@ -72,7 +72,7 @@ export async function creerPrestataire(q: Executant, acteur: Acteur, d: { tiersI
   return { id, code };
 }
 
-export async function modifierPrestataire(q: Executant, acteur: Acteur, id: string, d: { conventionDocumentId?: string; latitude?: number | null; longitude?: number | null; horaires?: Record<string, string> | null; telephoneModeDegrade?: string | null }) {
+export async function modifierPrestataire(q: Executant, acteur: Acteur, id: string, d: { conventionDocumentId?: string; latitude?: number | null; longitude?: number | null; horaires?: Record<string, string> | null; telephoneModeDegrade?: string | null; ville?: string | null; quartier?: string | null }) {
   const p = await lirePrestataire(q, id, true);
   if (d.conventionDocumentId) {
     const doc = await q.query('SELECT 1 FROM document WHERE id = $1 AND supprime_le IS NULL', [d.conventionDocumentId]);
@@ -80,9 +80,10 @@ export async function modifierPrestataire(q: Executant, acteur: Acteur, id: stri
   }
   await q.query(`UPDATE prestataire SET convention_document_id = COALESCE($2, convention_document_id), latitude = CASE WHEN $3 THEN $4 ELSE latitude END,
                    longitude = CASE WHEN $3 THEN $5 ELSE longitude END, horaires = CASE WHEN $6 THEN $7 ELSE horaires END,
-                   telephone_mode_degrade = CASE WHEN $8 THEN $9 ELSE telephone_mode_degrade END WHERE id = $1`,
+                   telephone_mode_degrade = CASE WHEN $8 THEN $9 ELSE telephone_mode_degrade END,
+                   ville = CASE WHEN $10 THEN $11 ELSE ville END, quartier = CASE WHEN $12 THEN $13 ELSE quartier END WHERE id = $1`,
     [id, d.conventionDocumentId ?? null, d.latitude !== undefined, d.latitude ?? null, d.longitude ?? null, d.horaires !== undefined, d.horaires ? JSON.stringify(d.horaires) : null,
-      d.telephoneModeDegrade !== undefined, d.telephoneModeDegrade ?? null]);
+      d.telephoneModeDegrade !== undefined, d.telephoneModeDegrade ?? null, d.ville !== undefined, d.ville?.trim() || null, d.quartier !== undefined, d.quartier?.trim() || null]);
   await journaliser(q, { ...acteur.trace(), action: 'MODIFICATION', objetType: 'prestataire', objetId: id, apres: { ...d, code: p.code } });
 }
 

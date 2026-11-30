@@ -68,6 +68,7 @@ function MesProfessionnels() {
             <td className="code">{p.identifiant}</td><td><CompteStatut s={p.statut_compte} />{!p.agree_le && <><br /><small className="doux">agrément en cours à la Compagnie</small></>}</td><td>{dateHeure(p.derniere_connexion)}</td>
             <td>{p.agree_le && p.statut_professionnel === 'ACTIF' && <button className="lien" onClick={() => setBascule(p)}>{p.statut_compte === 'ACTIF' ? 'Désactiver' : 'Activer'}</button>}</td></tr>)}</tbody></table>}
     </Carte>
+    <ModeDegrade />
     <Message>Les profils et leurs droits sont fixés par la Compagnie selon la profession et le type de structure ; vous ne pouvez pas les modifier. Un compte n'est actif qu'après l'agrément du professionnel par la Compagnie. La désactivation est immédiate et ferme ses sessions.</Message>
     {nouveau && <NouveauProfessionnel professions={x.professions} fermer={() => setNouveau(false)} apres={m => { setNouveau(false); avis(m); void s.recharger(); }} />}
     {bascule && <Bascule p={bascule} fermer={() => setBascule(null)} apres={m => { setBascule(null); avis(m); void s.recharger(); }} />}
@@ -124,6 +125,23 @@ function Bascule({ p, fermer, apres }: { p: Structure['professionnels'][number];
       <div className="boutons"><button className={`bouton${actif ? '' : ' danger'}`} disabled={!motif.trim() || action.enCours}
         onClick={() => void action.executer(() => api('POST', `/portail/professionnels/${p.exercice_id}/activation`, { actif, motif })).then(r => r !== undefined && apres(actif ? 'Compte activé.' : 'Compte désactivé.'))}>Confirmer</button></div>
     </Modale>
+  );
+}
+
+/** SAN-RG-080 : PIN de la structure pour ouvrir une prise en charge par SMS en cas de coupure d'internet. */
+function ModeDegrade() {
+  const [pin, setPin] = useState('');
+  const a = useAction();
+  const { avis, Avis } = useAvis();
+  return (
+    <Carte titre="Mode dégradé (coupure d'internet)">
+      <p>Depuis le numéro enregistré par la Compagnie, envoyez <b className="code">PEC &lt;PIN&gt; &lt;numéro de carte&gt;</b> : le système répond par les droits et un numéro de prise en charge provisoire, et envoie le code à l'assuré.
+        Confirmez avec <b className="code">CODE &lt;numéro de prise en charge&gt; &lt;code&gt;</b>. Saisissez les actes au portail dans les 72 heures au retour de la connexion.</p>
+      <div className="boutons"><input type="password" inputMode="numeric" maxLength={6} placeholder="Nouveau PIN (4 à 6 chiffres)" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
+        <button className="bouton secondaire" disabled={pin.length < 4 || a.enCours} onClick={() => void a.executer(async () => { await api('POST', '/portail/mode-degrade/pin', { pin }); setPin(''); avis('PIN du mode dégradé enregistré.'); })}>Enregistrer le PIN</button></div>
+      <p className="doux">Cinq PIN faux bloquent le mode dégradé de la structure pendant une heure. Ne communiquez le PIN qu'aux professionnels de votre structure.</p>
+      <MessageErreur erreur={a.erreur} /><Avis />
+    </Carte>
   );
 }
 

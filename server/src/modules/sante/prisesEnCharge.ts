@@ -143,7 +143,7 @@ export async function verifierCode(q: Executant, pro: Professionnel, carteId: st
 }
 
 export async function creerPec(q: Executant, acteur: Acteur, pro: Professionnel, carteId: string, d: {
-  type: 'STANDARD' | 'URGENCE' | 'HOSPITALISATION' | 'TELECONSULTATION'; codeVerifie: boolean; statut: 'OUVERTE' | 'PROVISOIRE'; motifUrgence?: string; photoComparee?: boolean;
+  type: 'STANDARD' | 'URGENCE' | 'HOSPITALISATION' | 'TELECONSULTATION' | 'MODE_DEGRADE'; codeVerifie: boolean; statut: 'OUVERTE' | 'PROVISOIRE'; motifUrgence?: string; photoComparee?: boolean;
   accident?: { circonstances: string; sinistreId?: string }; accesJusquAu?: string;
 }) {
   const c = await lireCarte(q, carteId);
@@ -305,7 +305,13 @@ interface Saisie { acteCode: string; montant?: number; urgent?: boolean; bonId?:
 export async function ajouterActe(q: Executant, acteur: Acteur, pecId: string, d: Saisie) {
   const { pro, pec } = await pecDeLaStructure(q, acteur, pecId);
   exiger(['OUVERTE', 'PROVISOIRE'].includes(pec.statut), 'STATUT_INVALIDE', 'Prise en charge close');
-  exiger(pec.code_assure_verifie || pec.statut === 'PROVISOIRE', 'URGENCE_NON_CONFIRMEE', 'Urgence non confirmée : aucun nouvel acte, seule la clôture est possible');
+  exiger(pec.code_assure_verifie || (pec.statut === 'PROVISOIRE' && pec.type === 'URGENCE'), pec.type === 'MODE_DEGRADE' ? 'CODE_REQUIS' : 'URGENCE_NON_CONFIRMEE',
+    pec.type === 'MODE_DEGRADE' ? 'Prise en charge provisoire : confirmez-la avec le code de l\'assuré (SMS CODE)' : 'Urgence non confirmée : aucun nouvel acte, seule la clôture est possible');
+  // SAN-RG-081 : actes du mode dégradé saisis au retour de la connexion, dans le délai paramétré
+  if (pec.type === 'MODE_DEGRADE') {
+    const heures = await entier(q, 'SAN_SAISIE_DIFFEREE_HEURES');
+    exiger(Date.now() - new Date(pec.ouverte_le).getTime() <= heures * 3600_000, 'DELAI_SAISIE_DEPASSE', `Saisie des actes du mode dégradé dans les ${heures} heures suivant l'ouverture`);
+  }
   const n = (await q.query<{ famille: string; libelle: string }>('SELECT famille, libelle FROM nomenclature_acte WHERE code = $1', [d.acteCode])).rows[0];
   if (!n) throw new ErreurMetier('ACTE_INCONNU', `Acte ${d.acteCode} absent de la nomenclature`, 422);
   const tarif = await tarifEnVigueur(q, pro.prestataireId, { acteCode: d.acteCode });

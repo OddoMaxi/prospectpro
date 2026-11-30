@@ -30,6 +30,8 @@ const schema = z.object({
   /** Identifiants dispensés du second facteur, séparés par des virgules : essais uniquement, interdit en production. */
   /** Secret partagé avec l'opérateur de monnaie électronique : signature HMAC-SHA256 de ses confirmations de paiement. */
   PAIEMENT_OPERATEUR_SECRET: z.string().min(16).optional(),
+  /** Secret partagé avec la passerelle SMS / USSD : signature HMAC-SHA256 des messages reçus (mode dégradé, annuaire). */
+  SMS_PASSERELLE_SECRET: z.string().min(16).optional(),
   SECOND_FACTEUR_DISPENSE: z.string().default('').transform(v => v.split(',').map(x => x.trim().toLowerCase()).filter(Boolean)),
 });
 

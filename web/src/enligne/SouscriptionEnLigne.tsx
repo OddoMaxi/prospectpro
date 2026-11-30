@@ -123,6 +123,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {!!espace?.polices.length && <MesCartes />}
     {!!espace?.polices.length && <MaConsommation />}
     {!!espace?.polices.length && <MesOrdonnances />}
+    {!!espace?.polices.length && <CodeSecours />}
     {!!espace?.polices.length && <Teleconsultation />}
     {!!espace?.polices.length && <MonCarnet />}
     {!!espace?.polices.length && <section className="el-carte"><h2>Mes contrats</h2>{espace.polices.map(p => <div key={p.id} className="el-ligne"><b className="code">{p.numero}</b><span>{p.produit}</span><span className="doux">échéance {date(p.echeance)}</span></div>)}</section>}
@@ -394,6 +395,27 @@ function Teleconsultation() {
       <div className="champ"><label>Motif (facultatif)</label><input value={choix.motif} onChange={e => setChoix({ ...choix, motif: e.target.value })} /></div>
       <div className="el-actions"><button className="bouton" disabled={!choix.carteId} onClick={reserver}>Confirmer le rendez-vous</button><button className="bouton secondaire" onClick={() => setChoix(null)}>Annuler</button></div>
     </div>}
+  </section>;
+}
+
+/** SAN-RG-080 : code personnel de secours, utilisé si le SMS de prise en charge n'arrive pas (coupure du réseau). */
+function CodeSecours() {
+  const session = lire();
+  const [cartes, setCartes] = useState<CarteNumerique[]>([]);
+  const [d, setD] = useState({ carteId: '', code: '' });
+  const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  useEffect(() => { void api<CarteNumerique[]>('GET', '/public/en-ligne/cartes', undefined, session?.jeton).then(l => { setCartes(l); setD(x => ({ ...x, carteId: l[0]?.id ?? '' })); }).catch(() => undefined); }, [session?.jeton]);
+  if (!cartes.length) return null;
+  return <section className="el-carte"><h2>Code de secours et annuaire</h2>
+    <p className="doux">Choisissez un code personnel de 6 chiffres : en cas de coupure, si vous ne recevez pas le SMS de prise en charge, donnez-le au professionnel de santé. Ne le communiquez à personne d'autre.</p>
+    <div className="formulaire">
+      <div className="champ"><label>Carte</label><select value={d.carteId} onChange={e => setD({ ...d, carteId: e.target.value })}>{cartes.map(k => <option key={k.id} value={k.id}>{k.assure} ({k.numero})</option>)}</select></div>
+      <div className="champ"><label>Code de secours</label><input type="password" inputMode="numeric" maxLength={6} value={d.code} onChange={e => setD({ ...d, code: e.target.value.replace(/\D/g, '') })} /></div>
+    </div>
+    {message && <div className={`message ${message.ok ? 'succes' : 'erreur'}`}>{message.texte}</div>}
+    <div className="el-actions"><button className="bouton" disabled={d.code.length !== 6} onClick={() => void api('POST', `/public/en-ligne/cartes/${d.carteId}/code-secours`, { code: d.code }, session?.jeton)
+      .then(() => { setMessage({ ok: true, texte: 'Code de secours enregistré.' }); setD({ ...d, code: '' }); }).catch(e => setMessage({ ok: false, texte: (e as Error).message }))}>Enregistrer le code</button>
+      <a className="bouton secondaire" href="/annuaire">Annuaire des partenaires</a></div>
   </section>;
 }
 
