@@ -180,6 +180,7 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
   { type: 'ECRITURE_MANUELLE', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'DECLARATION_TAXE', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'FACTURE_PRESTATAIRE', niveaux: [{ niveau: 1, profils: ['GEST_SANTE'] }, { niveau: 2, profils: ['DAF'] }] },
+  { type: 'PAIEMENT_REMBOURSEMENT_ATTENTE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
   { type: 'PAIEMENT_PRESTATAIRE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
   { type: 'FACTURE_ACHAT', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'SORTIE_IMMOBILISATION', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }, { niveau: 2, profils: ['DAF'] }] },
@@ -344,6 +345,8 @@ export const MODELES_NOTIFICATION: { code: string; canal: string; contenu: strin
   { code: 'CARTE_REVOQUEE', canal: 'SMS', contenu: 'Prospect Pro : la carte {{carte}} de {{assure}} est révoquée ({{motif}}). Une nouvelle carte numérique est disponible dans votre espace.' },
   { code: 'CODE_PRISE_EN_CHARGE', canal: 'SMS', contenu: 'Prospect Pro : code {{code}} pour ouvrir la prise en charge de {{assure}} chez {{prestataire}}. Ne le donnez qu\'au professionnel de santé qui vous reçoit. Valable 10 minutes.' },
   { code: 'PEC_URGENCE', canal: 'SMS', contenu: 'Prospect Pro : une prise en charge d\'urgence ({{numero}}) a été ouverte pour {{assure}} chez {{prestataire}}. Confirmez-la dès que possible avec le code qui vous sera envoyé, ou appelez la Compagnie.' },
+  { code: 'REGULARISATION_A_PAYER', canal: 'SMS', contenu: 'Prospect Pro : régularisation de {{mois}} de la police {{police}} : {{montant}} à payer par virement avant le {{echeance}}.' },
+  { code: 'REGULARISATION_A_REMBOURSER', canal: 'SMS', contenu: 'Prospect Pro : régularisation de {{mois}} de la police {{police}} : {{montant}} en votre faveur, remboursés par virement après validation.' },
   { code: 'NOTICE_ADHERENT', canal: 'SMS', contenu: 'Prospect Pro : {{adherent}}, vous êtes couvert par le contrat de {{souscripteur}}. Votre notice d\'information et votre carte sont dans votre espace assuré ; donnez-y votre consentement à la garantie décès.' },
   { code: 'APPEL_PRIME_EMIS', canal: 'SMS', contenu: 'Prospect Pro : appel de prime {{numero}} de {{montant}}, à payer par virement avant le {{echeance}}. Le contrat est émis et les cartes activées à réception du paiement intégral.' },
   { code: 'REPONSE_PASSERELLE', canal: 'SMS', contenu: '{{texte}}' },
@@ -587,6 +590,11 @@ export const SCHEMAS: { codeEvt: string; typeEvenement: string; journal: string;
   { codeEvt: 'EVT-19', typeEvenement: 'PAIEMENT_COLLECTIF_RECU', journal: 'EMI', libelle: 'Prime {{reference}} – contrat collectif {{police}}', lignes: EMISSION },
   { codeEvt: 'EVT-19', typeEvenement: 'PAIEMENT_COLLECTIF_RECU', journal: 'ENC', libelle: 'Affectation des virements de l\'appel {{appel}} – police {{police}}', lignes: [d('TRESORERIE', 'ENCAISSE'), c('CLIENT', 'ENCAISSE')] },
   { codeEvt: 'EVT-19', typeEvenement: 'PAIEMENT_COLLECTIF_RECU', journal: 'COM', libelle: 'Commission {{reference}} – contrat collectif {{police}}', lignes: COMMISSION },
+  // EVT-20 : régularisation d'un contrat collectif (entrées en primes, sorties en annulations ; montant total négatif : solde en faveur du souscripteur)
+  { codeEvt: 'EVT-20', typeEvenement: 'REGULARISATION_VALIDEE', journal: 'EMI', libelle: 'Régularisation {{reference}} – contrat collectif {{police}}',
+    lignes: [d('CLIENT', 'TOTAL'), c('PRIMES_BRANCHE', 'ENTREES'), d('ANNULATIONS_BRANCHE', 'SORTIES'), c('TAXES', '*')] },
+  { codeEvt: 'EVT-20', typeEvenement: 'REGULARISATION_VALIDEE', journal: 'ENC', libelle: 'Règlement de la régularisation {{reference}} – police {{police}}', lignes: [d('TRESORERIE', 'ENCAISSE'), c('CLIENT', 'ENCAISSE')] },
+  { codeEvt: 'EVT-20', typeEvenement: 'REGULARISATION_VALIDEE', journal: 'COM', libelle: 'Commission sur régularisation {{reference}}', lignes: COMMISSION },
   // EVT-08 et EVT-09 : facture mensuelle d'un prestataire validée, puis payée (SAN-RG-042, 043)
   { codeEvt: 'EVT-08', typeEvenement: 'FACTURE_MENSUELLE_VALIDEE', journal: 'SAN', libelle: 'Facture mensuelle {{reference}} – {{prestataire}}', lignes: [d('SINISTRES_BRANCHE', '*'), c('PRESTATAIRE', 'MONTANT')] },
   { codeEvt: 'EVT-09', typeEvenement: 'PAIEMENT_EXECUTE', journal: 'TRE', libelle: 'Paiement de la facture {{reference}} – {{prestataire}}', lignes: [d('PRESTATAIRE', 'MONTANT'), c('TRESORERIE', 'MONTANT')] },
@@ -669,6 +677,12 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
     contenu: ['# {{societe_raison_sociale}}', '## {{assure}}', 'Carte n° {{carte}}', 'Police n° {{police}}', 'Souscripteur : {{souscripteur}}', '{{groupe}}', 'Photo : depuis le dossier de souscription', '',
       'N° de série : {{serie}} – support valable jusqu\'au {{validite}}', '---', '**Verso**', 'QR code de vérification : jeton {{jeton}}', 'QR code de l\'annuaire des partenaires : {{annuaire}}',
       'Numéros utiles : {{telephone_compagnie}}', 'En cas de perte ou de vol, déclarez-le immédiatement dans votre espace assuré ou à votre bureau : la carte est révoquée et remplacée.'].join('\n'),
+  },
+  {
+    code: 'REGULARISATION', libelle: 'Régularisation d\'un contrat collectif',
+    contenu: ['# {{titre}} – {{mois}}', 'Police n° {{police}} – {{souscripteur}}', 'Prorata au jour près jusqu\'à l\'échéance (tarif annuel du collège / 365).',
+      '| Adhérent | Mouvement | Date | Personnes | Jours | Montant |', '{{#lignes}}| {{adherent}} | {{mouvement}} | {{date}} | {{personnes}} | {{jours}} | {{montant}} |', '{{/lignes}}',
+      'Primes des entrées : {{entrees}} – ristournes des sorties : {{sorties}} – taxes : {{taxes}}', '**Solde : {{total}}**', '{{conclusion}}', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
     code: 'NOTICE_ADHERENT', libelle: 'Notice d\'information de l\'adhérent',

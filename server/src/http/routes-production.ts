@@ -17,6 +17,8 @@ import {
 import { listerImpayes, traiterImpayes, validerEnvoi } from '../modules/production/nonPaiement.js';
 import { listerAlertes, traiterAlerte } from '../modules/conformite/alertes.js';
 import { changerCollege, declarerEntree, declarerSortie, envoyerNotice } from '../modules/production/effectif.js';
+import { abandonnerProposition, etablirRegularisation, exclureAdherent, ordonnerRemboursementRegularisation, regularisationsDe } from '../modules/production/regularisation.js';
+import { emettreAppelRenouvellement } from '../modules/production/collectif.js';
 import { ajouterAdherent, emettreAppelPrime, ficheCollectif, importerListe, listerCollectifs, proposerContratCollectif, recevoirPaiementAppel } from '../modules/production/collectif.js';
 import { droit, ecrire } from './socle.js';
 
@@ -289,6 +291,23 @@ export function routesProduction(): Router {
     res.json(await ecrire(req, q => changerCollege(q, req.acteur, { utilisateurId: req.acteur.utilisateurId! }, uuid.parse(req.params.id), college)));
   });
   r.post('/collectifs/adhesions/:id/notice', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => { res.json({ documentId: await ecrire(req, q => envoyerNotice(q, req.acteur, uuid.parse(req.params.id))) }); });
+  // Régularisations, renouvellement, exclusion, abandon (PROD-RG-031, 033, 038, 039)
+  r.get('/collectifs/:id/regularisations', droit('CONTRAT_COLLECTIF', 'CONSULTER'), async (req, res) => { res.json(await regularisationsDe(getPool(), uuid.parse(req.params.id))); });
+  r.post('/collectifs/:id/regularisations', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const { mois } = z.object({ mois: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).parse(req.body);
+    res.json(await ecrire(req, q => etablirRegularisation(q, req.acteur, uuid.parse(req.params.id), mois)));
+  });
+  r.post('/collectifs/regularisations/:id/remboursement', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => ordonnerRemboursementRegularisation(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/collectifs/:id/renouvellement', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => { res.status(201).json(await ecrire(req, q => emettreAppelRenouvellement(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/collectifs/:id/abandon', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const { motif } = z.object({ motif: z.string().min(3).max(300) }).parse(req.body);
+    res.json(await ecrire(req, q => abandonnerProposition(q, req.acteur, uuid.parse(req.params.id), motif)));
+  });
+  r.post('/collectifs/adhesions/:id/exclusion', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const d = z.object({ motif: z.enum(['RUPTURE_LIEN', 'FRAUDE', 'NON_PAIEMENT_PART']), justification: z.string().min(3).max(200), dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      echeancePart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), miseEnDemeureLe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body);
+    res.json(await ecrire(req, q => exclureAdherent(q, req.acteur, { utilisateurId: req.acteur.utilisateurId! }, uuid.parse(req.params.id), d)));
+  });
   r.post('/collectifs/appels/:id/paiements', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
     const d = z.object({ montant: z.number().int().positive(), moyen: z.enum(['BANQUE', 'MONNAIE_ELECTRONIQUE']), banque: z.string().min(1).max(20), reference: z.string().min(2).max(80) }).parse(req.body);
     res.json(await ecrire(req, q => recevoirPaiementAppel(q, req.acteur, uuid.parse(req.params.id), d)));

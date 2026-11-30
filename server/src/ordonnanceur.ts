@@ -24,6 +24,8 @@ import { expirerPrescriptions } from './modules/sante/ordonnances.js';
 import { etablirFacturesMensuelles } from './modules/sante/factures.js';
 import { envoyerRappelsRdv } from './modules/sante/teleconsultation.js';
 import { appliquerMouvements } from './modules/production/effectif.js';
+import { etablirRegularisations } from './modules/production/regularisation.js';
+import { appelsRenouvellement } from './modules/production/collectif.js';
 
 export interface Traitement { nom: string; cron: string; libelle: string; executer: () => Promise<unknown> }
 
@@ -61,6 +63,12 @@ export const TRAITEMENTS: Traitement[] = [
     return etablirFacturesMensuelles(q, systeme, d.toISOString().slice(0, 7));
   }),
   quotidien('rappels-teleconsultation', 'Rappels des rendez-vous de téléconsultation la veille (SAN-RG-072)', '0 * * * *', q => envoyerRappelsRdv(q)),
+  // Le 1er de chaque mois, régularisation des contrats collectifs pour le mois écoulé (PROD-RG-033), après les mouvements du jour
+  quotidien('regularisations-collectifs', 'Régularisations mensuelles des contrats collectifs (PROD-RG-033)', '20 0 1 * *', q => {
+    const d = new Date(); d.setUTCDate(0);
+    return etablirRegularisations(q, systeme, d.toISOString().slice(0, 7));
+  }),
+  quotidien('renouvellement-collectifs', 'Appels de renouvellement des contrats collectifs à J-45 (PROD-RG-039)', '30 6 * * *', q => appelsRenouvellement(q, systeme)),
   quotidien('mouvements-effectif', 'Changements de collège et sorties de l\'effectif arrivés à leur date (PROD-RG-032, 034)', '5 0 * * *', q => appliquerMouvements(q, systeme)),
   quotidien('prescriptions-expirees', 'Ordonnances et bons d\'examens non servis à l\'échéance de leur validité (SAN-RG-023)', '15 0 * * *', q => expirerPrescriptions(q)),
   quotidien('urgences-provisoires', 'Prises en charge d\'urgence non confirmées dans le délai : actes non urgents rejetés (SAN-RG-090)', '*/15 * * * *', q => expirerUrgences(q, systeme)),

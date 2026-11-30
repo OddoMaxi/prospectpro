@@ -19,7 +19,7 @@ import { genererDocument } from '../../moteurs/documents.js';
 import { exigerPayable } from '../referentiels/coordonnees.js';
 import { tresorerieDe } from './tresorerie.js';
 
-export type TypeOrdre = 'PRESTATAIRE' | 'INDEMNITE' | 'COMMISSION' | 'REMBOURSEMENT_DEPOT' | 'FOURNISSEUR' | 'TAXE' | 'RIST';
+export type TypeOrdre = 'PRESTATAIRE' | 'INDEMNITE' | 'COMMISSION' | 'REMBOURSEMENT_DEPOT' | 'FOURNISSEUR' | 'TAXE' | 'RIST' | 'REMBOURSEMENT_ATTENTE';
 
 export interface Ordre {
   id: string; numero: string; type: TypeOrdre; beneficiaire_tiers_id: string; coordonnee_paiement_id: string; montant: number;
@@ -54,7 +54,7 @@ export async function ordonnerPaiement(q: Executant, acteur: Acteur, d: {
   return { ordreId: id, numero, demandeValidation: demande.id };
 }
 
-for (const type of ['PRESTATAIRE', 'INDEMNITE', 'COMMISSION', 'REMBOURSEMENT_DEPOT', 'FOURNISSEUR', 'TAXE', 'RIST'] as TypeOrdre[]) {
+for (const type of ['PRESTATAIRE', 'INDEMNITE', 'COMMISSION', 'REMBOURSEMENT_DEPOT', 'FOURNISSEUR', 'TAXE', 'RIST', 'REMBOURSEMENT_ATTENTE'] as TypeOrdre[]) {
   enregistrerOperation(OPERATION(type), {
     administrative: false,
     async appliquer(q, demande, acteur) {

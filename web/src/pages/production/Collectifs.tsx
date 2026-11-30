@@ -94,6 +94,7 @@ export function PageFicheCollectif() {
   const f = useDonnees<Fiche>(`/collectifs/${id}`);
   const [importer, setImporter] = useState(false);
   const [virement, setVirement] = useState<Fiche['appels'][number] | null>(null);
+  const [exclusion, setExclusion] = useState<Fiche['adherents'][number] | null>(null);
   const [mvt, setMvt] = useState<{ type: 'entree' } | { type: 'sortie' | 'college'; adhesion: Fiche['adherents'][number] } | null>(null);
   const a = useAction();
   const { avis, Avis } = useAvis();
@@ -104,8 +105,11 @@ export function PageFicheCollectif() {
   const proposition = x.statut === 'PROPOSITION';
   const effectif = x.decompte.reduce((s, c) => s + c.adultes + c.enfants, 0);
   return (
-    <Page fil={['Production', <Link key="c" to="/production/collectifs">Contrats collectifs</Link>, x.numero]} titre={`${x.souscripteur} – ${x.numero}`} actions={proposition && peut('CONTRAT_COLLECTIF:CREER') && <>
+    <Page fil={['Production', <Link key="c" to="/production/collectifs">Contrats collectifs</Link>, x.numero]} titre={`${x.souscripteur} – ${x.numero}`} actions={!proposition ? peut('CONTRAT_COLLECTIF:CREER') && x.statut !== 'ANNULEE' && <button className="bouton secondaire" onClick={() => void a.executer(async () => {
+      const r = await api<{ numero: string; montant: number }>('POST', `/collectifs/${x.id}/renouvellement`); avis(`Appel de renouvellement ${r.numero} de ${montant(r.montant)} GNF émis.`); await f.recharger(); })}>Appel de renouvellement</button> : peut('CONTRAT_COLLECTIF:CREER') && <>
       <button className="bouton secondaire" onClick={() => setImporter(true)}>Importer la liste</button>
+      <button className="bouton secondaire" onClick={() => { const motif = window.prompt('Motif de l\'abandon de la proposition'); if (motif && motif.trim().length >= 3) void a.executer(async () => {
+        const r = await api<{ remboursements: unknown[] }>('POST', `/collectifs/${x.id}/abandon`, { motif }); avis(`Proposition abandonnée${r.remboursements.length ? ` ; ${r.remboursements.length} virement(s) à rembourser, ordres à valider par la DAF` : ''}.`); await f.recharger(); }); }}>Abandonner</button>
       <button className="bouton" disabled={!effectif || a.enCours} onClick={() => void a.executer(async () => { const r = await api<{ numero: string; montant: number }>('POST', `/collectifs/${x.id}/appels`); avis(`Appel de prime ${r.numero} de ${montant(r.montant)} GNF émis et envoyé au souscripteur.`); await f.recharger(); })}>Émettre l'appel de prime</button></>}>
       {proposition && <Message type="attention">Proposition : le contrat est émis et les cartes activées à la réception du paiement intégral de l'appel de prime (PROD-RG-031). Aucun droit n'est ouvert auparavant.</Message>}
       <MessageErreur erreur={a.erreur} />
@@ -127,6 +131,7 @@ export function PageFicheCollectif() {
           {x.representants.map(r => <div key={r.id}><b>{r.nom}</b> · {r.fonction}<br /><small className="doux">{[r.gere_effectif && 'gère l\'effectif', r.declarant && 'déclare les sinistres'].filter(Boolean).join(', ')}{r.telephone ? ` · ${r.telephone}` : ''}</small></div>)}
         </Carte>
       </div>
+      {!proposition && <Regularisations policeId={x.id} peut={peut('CONTRAT_COLLECTIF:CREER')} avis={avis} />}
       <Carte titre="Appels de prime">
         {!x.appels.length ? <div className="vide">Aucun appel de prime.</div> :
           <table className="tableau"><thead><tr><th>Appel</th><th>Type</th><th className="nombre">Montant</th><th className="nombre">Reçu</th><th>Échéance</th><th>Statut</th><th /></tr></thead>
@@ -138,9 +143,11 @@ export function PageFicheCollectif() {
         {!x.adherents.length ? <div className="vide">Aucun adhérent : importez la liste initiale (fichier modèle).</div> :
           <table className="tableau"><thead><tr><th>N°</th><th>Adhérent</th><th>Naissance</th><th>Collège</th><th>Ayants droit</th><th>Entrée</th><th>Sortie</th></tr></thead>
             <tbody>{x.adherents.map(ad => <tr key={ad.id}><td className="code">{ad.numero_adherent}</td><td>{ad.nom}</td><td>{date(ad.date_naissance)}</td><td>{ad.college}</td><td>{ad.ayants_droit}</td><td>{date(ad.date_entree)}</td><td>{date(ad.date_sortie)}</td>
-              <td className="actions-ligne">{x.statut === 'ACTIVE' && !ad.date_sortie && peut('CONTRAT_COLLECTIF:CREER') && <><button className="lien" onClick={() => setMvt({ type: 'sortie', adhesion: ad })}>Sortie</button> · <button className="lien" onClick={() => setMvt({ type: 'college', adhesion: ad })}>Collège</button></>}</td></tr>)}</tbody></table>}
+              <td className="actions-ligne">{x.statut === 'ACTIVE' && !ad.date_sortie && peut('CONTRAT_COLLECTIF:CREER') && <><button className="lien" onClick={() => setMvt({ type: 'sortie', adhesion: ad })}>Sortie</button> · <button className="lien" onClick={() => setMvt({ type: 'college', adhesion: ad })}>Collège</button>
+                {' · '}<button className="lien" onClick={() => setExclusion(ad)}>Exclure</button></>}</td></tr>)}</tbody></table>}
       </Carte>
       {importer && <Import policeId={x.id} fermer={() => setImporter(false)} apres={m => { setImporter(false); avis(m); void f.recharger(); }} />}
+      {exclusion && <Exclusion adhesion={exclusion} fermer={() => setExclusion(null)} apres={m => { setExclusion(null); avis(m); void f.recharger(); }} />}
       {mvt && <Mouvement fiche={x} m={mvt} fermer={() => setMvt(null)} apres={m => { setMvt(null); avis(m); void f.recharger(); }} />}
       {virement && <Virement appel={virement} fermer={() => setVirement(null)} apres={m => { setVirement(null); avis(m); void f.recharger(); }} />}
       <Avis />
@@ -226,6 +233,53 @@ export function Mouvement({ fiche, m, fermer, apres, base = '/collectifs', jeton
       <MessageErreur erreur={a.erreur} />
       <div className="boutons"><button className="bouton" disabled={a.enCours || (m.type === 'entree' && (!d.nom || !d.dateNaissance)) || (m.type === 'sortie' && d.motif.trim().length < 3)} onClick={() => void envoyer()}>Enregistrer</button>
         <button className="bouton secondaire" onClick={fermer}>Annuler</button></div>
+    </Modale>
+  );
+}
+
+/** Régularisations mensuelles (PROD-RG-033) : appels à terme légal ou avis de remboursement. */
+function Regularisations({ policeId, peut, avis }: { policeId: string; peut: boolean; avis: (m: string) => void }) {
+  const l = useDonnees<{ id: string; mois: string; prime_entrees: number; ristourne_sorties: number; solde_net: number; taxes: number; statut: string; document_id: string | null; appel: string | null; echeance: string | null; statut_appel: string | null }[]>(`/collectifs/${policeId}/regularisations`);
+  const a = useAction();
+  const STATUTS: Record<string, [string, string]> = { A_PAYER: ['À payer (terme légal)', 'orange'], PAYEE: ['Payée', 'vert'], A_REMBOURSER: ['À rembourser', 'violet'], REMBOURSEMENT_ORDONNANCE: ['Remboursement ordonnancé', 'bleu'], REMBOURSEE: ['Remboursée', 'vert'], NULLE: ['Nulle', 'gris'] };
+  const mois = new Date().toISOString().slice(0, 7);
+  return (
+    <Carte titre="Régularisations" actions={peut && <button className="bouton secondaire petit" disabled={a.enCours} onClick={() => void a.executer(async () => {
+      const r = await api<{ total: number } | null>('POST', `/collectifs/${policeId}/regularisations`, { mois }); avis(r ? `Régularisation de ${montant(r.total)} GNF établie.` : 'Aucun mouvement à régulariser.'); await l.recharger(); })}>Régulariser le mois en cours</button>}>
+      {!l.donnees?.length ? <div className="vide">Aucune régularisation : elles sont établies le 1er de chaque mois pour les mouvements du mois écoulé.</div> :
+        <table className="tableau"><thead><tr><th>Mois</th><th className="nombre">Entrées</th><th className="nombre">Sorties</th><th className="nombre">Taxes</th><th className="nombre">Solde</th><th>Appel</th><th>Statut</th><th /></tr></thead>
+          <tbody>{l.donnees.map(r => <tr key={r.id}><td>{r.mois.split('-').reverse().join('/')}</td><td className="nombre">{montant(r.prime_entrees)}</td><td className="nombre">{montant(r.ristourne_sorties)}</td>
+            <td className="nombre">{montant(r.taxes)}</td><td className="nombre">{montant(r.solde_net + r.taxes)}</td><td>{r.appel ? <>{r.appel}<br /><small className="doux">échéance {date(r.echeance)}</small></> : '—'}</td>
+            <td><Statut couleur={STATUTS[r.statut]?.[1]}>{STATUTS[r.statut]?.[0] ?? r.statut}</Statut></td>
+            <td className="actions-ligne">{r.document_id && <button className="lien" onClick={() => void ouvrirFichier('GET', `/documents/${r.document_id}/fichier`)}>Document</button>}
+              {r.statut === 'A_REMBOURSER' && peut && <> · <button className="lien" onClick={() => void a.executer(async () => { await api('POST', `/collectifs/regularisations/${r.id}/remboursement`); avis('Remboursement ordonnancé : à valider par la DAF.'); await l.recharger(); })}>Ordonnancer le remboursement</button></>}</td></tr>)}</tbody></table>}
+      <MessageErreur erreur={a.erreur} />
+      <p className="doux">Prorata au jour près jusqu'à l'échéance. Un appel de régularisation est une prime à terme légal : impayé, il suit l'article 30 (relance, mise en demeure, suspension) sans bloquer les cartes avant son terme.</p>
+    </Carte>
+  );
+}
+
+/** PROD-RG-038 (art. 221) : exclusion motivée d'un adhérent. */
+function Exclusion({ adhesion, fermer, apres }: { adhesion: { id: string; nom: string }; fermer: () => void; apres: (m: string) => void }) {
+  const [d, setD] = useState({ motif: 'RUPTURE_LIEN', justification: '', dateEffet: new Date().toISOString().slice(0, 10), echeancePart: '', miseEnDemeureLe: '' });
+  const a = useAction();
+  return (
+    <Modale titre={`Exclure ${adhesion.nom}`} fermer={fermer}>
+      <div className="formulaire" style={{ ['--colonnes' as string]: 2 }}>
+        <Champ libelle="Motif" large><select value={d.motif} onChange={e => setD({ ...d, motif: e.target.value })}><option value="RUPTURE_LIEN">Rupture du lien avec le souscripteur</option>
+          <option value="FRAUDE">Fraude prouvée par la Compagnie</option><option value="NON_PAIEMENT_PART">Non-paiement de sa part (groupement)</option></select></Champ>
+        <Champ libelle="Justification" large><input value={d.justification} onChange={e => setD({ ...d, justification: e.target.value })} /></Champ>
+        <Champ libelle="Date d'effet"><input type="date" value={d.dateEffet} onChange={e => setD({ ...d, dateEffet: e.target.value })} /></Champ>
+        {d.motif === 'NON_PAIEMENT_PART' && <>
+          <Champ libelle="Échéance de la part impayée"><input type="date" value={d.echeancePart} onChange={e => setD({ ...d, echeancePart: e.target.value })} /></Champ>
+          <Champ libelle="Envoi de la mise en demeure recommandée" aide="Au plus tôt 10 jours après l'échéance ; exclusion 40 jours après l'envoi"><input type="date" value={d.miseEnDemeureLe} onChange={e => setD({ ...d, miseEnDemeureLe: e.target.value })} /></Champ>
+        </>}
+      </div>
+      <p className="doux">Les prestations acquises avant l'exclusion restent dues.</p>
+      <MessageErreur erreur={a.erreur} />
+      <div className="boutons"><button className="bouton danger" disabled={d.justification.trim().length < 3 || a.enCours} onClick={() => void a.executer(async () => {
+        await api('POST', `/collectifs/adhesions/${adhesion.id}/exclusion`, { ...d, echeancePart: d.echeancePart || undefined, miseEnDemeureLe: d.miseEnDemeureLe || undefined }); apres('Adhérent exclu : cartes bloquées à la date d\'effet.');
+      })}>Exclure</button><button className="bouton secondaire" onClick={fermer}>Annuler</button></div>
     </Modale>
   );
 }
