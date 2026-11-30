@@ -41,10 +41,13 @@ export interface Solde { niveau: 'GARANTIE' | 'PERSONNE' | 'FAMILLE'; garantie: 
 
 async function personne(q: Executant, policeAssureId: string): Promise<Personne> {
   const r = (await q.query<Personne>(
-    `SELECT pa.id AS police_assure_id, p.id AS police_id, p.statut AS police_statut, p.formule_id, p.produit_id, pa.date_entree::text, pa.date_sortie::text, pa.tiers_id,
-            (SELECT x.id FROM police_assure x WHERE x.police_id = p.id AND x.qualite = 'ASSURE_PRINCIPAL' ORDER BY x.date_entree LIMIT 1) AS principal_id,
+    `SELECT pa.id AS police_assure_id, p.id AS police_id, p.statut AS police_statut, f.id AS formule_id, p.produit_id, pa.date_entree::text, pa.date_sortie::text, pa.tiers_id,
+            -- Famille : le foyer de l'assuré principal, ou celui de l'adhérent d'un contrat collectif
+            COALESCE((SELECT x.id FROM police_assure x WHERE x.adhesion_id = pa.adhesion_id AND x.qualite = 'ADHERENT' LIMIT 1),
+                     (SELECT x.id FROM police_assure x WHERE x.police_id = p.id AND x.qualite = 'ASSURE_PRINCIPAL' ORDER BY x.date_entree LIMIT 1)) AS principal_id,
             f.plafond_annuel_personne AS plafond_personne, f.plafond_annuel_famille AS plafond_famille, f.nombre_actes_annuel AS actes_annuel
-       FROM police_assure pa JOIN police p ON p.id = pa.police_id JOIN formule f ON f.id = p.formule_id WHERE pa.id = $1`, [policeAssureId])).rows[0];
+       FROM police_assure pa JOIN police p ON p.id = pa.police_id LEFT JOIN adhesion ad ON ad.id = pa.adhesion_id LEFT JOIN college co ON co.id = ad.college_id
+       JOIN formule f ON f.id = COALESCE(co.formule_id, p.formule_id) WHERE pa.id = $1`, [policeAssureId])).rows[0];
   if (!r) throw nonTrouve('Personne couverte');
   return r;
 }

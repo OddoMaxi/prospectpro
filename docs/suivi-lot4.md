@@ -1,0 +1,18 @@
+# Prospect Pro – Suivi de réalisation du lot 4 (collectifs et sinistres)
+
+Périmètre (CDC V1.4, § 1.6) : contrats collectifs (appels de prime, mouvements d'effectif, régularisations) ; sinistres accident et décès, profils de déclarant, recours, règlements. Chapitres 8.6 et 10.
+
+## Découpage
+
+| Sous-lot | Contenu | État |
+|---|---|---|
+| 4.1 Contrat collectif et émission | Proposition (numéro provisoire PROP + année + 7 chiffres) : souscripteur personne morale, produit collectif, collèges (formule du produit, tarif annuel par adulte et par enfant), nature du lien, adhésion obligatoire ou facultative, clause bénéficiaire collective, désignation déléguée, représentants habilités (gestion de l'effectif, déclaration des sinistres), agent titulaire. Liste initiale saisie ou importée (fichier modèle, erreurs par ligne) : adhérents et ayants droit, nature du lien exigée (CA-PROD-20), âges du produit, foyers. Appel de prime (AP + année + 6 chiffres) : total par collège, accessoires et taxes du produit, document et SMS ; remplacé tant qu'aucun virement n'est reçu. Virements enregistrés par la Trésorerie en encaissements en attente (EVT-23) ; paiement partiel sans aucun droit (CA-PROD-08) ; au paiement intégral : police de type 2, période, quittance soldée, écritures EVT-19 (constatation, affectation des virements, commissions), conditions particulières, cartes numérotées police – adhérent – rang ; garantie décès refusée sans consentement de l'adhérent. Moteur de droits : formule du collège et foyer de l'adhérent. Écrans : liste, proposition, fiche du contrat (import, appel, virement) | Réalisé (CA-PROD-08, 20) |
+| 4.2 Profil entreprise et mouvements d'effectif | Espace du souscripteur (effectif, cartes, appels, paiements, rapports anonymes) ; entrées et sorties datées (30 jours au plus en arrière), carte immédiate, blocage « sortie de l'effectif » ; changement de collège ; notice et consentement décès de l'adhérent ; désignation déléguée | À faire |
+| 4.3 Régularisations et vie du contrat collectif | Régularisation mensuelle au prorata (EVT-20), quittance à terme légal et article 30 ; remboursement des soldes et paiements partiels (EVT-24) ; exclusion d'un adhérent (art. 221) ; renouvellement à J-45 ; cumul avec un contrat individuel (SAN-RG-093) | À faire |
+| 4.4 Déclaration de sinistre | Profils de déclarant, compte déclarant, assistance tracée ; informations et pièces exigées, accusé de réception, relances ; doublons (accident ± 1 jour, décès unique), saisies simultanées ; blocage conservatoire de la carte du défunt | À faire |
+| 4.5 Instruction et décision | Contrôles du moteur de droits, provision par barème et réévaluations, expertise ; calcul des garanties ; décision selon les délégations, lettre de rejet, réclamation | À faire |
+| 4.6 Offre, règlement et recours | Offre d'indemnité acceptée par code, dettes par bénéficiaire (EVT-10), paiement (EVT-11), bénéficiaire mineur ; clôture et réouverture ; maintien des droits des ayants droit ; recours et encaissement (EVT-25) ; provision pour sinistres à payer des dossiers | À faire |
+
+## Écarts et décisions
+
+- 4.1 : les représentants habilités sont portés par une table propre (representant_collectif, écart : absente du DD 1.1). Le numéro de police de type 2 n'est attribué qu'au paiement intégral : la proposition porte un numéro provisoire. L'appel de prime est payable dès son émission (échéance : la date d'effet, ou le jour même). Le remboursement d'un paiement partiel (EVT-24) et l'excédent d'un virement sont traités au 4.3. Les conditions générales du produit, écrites pour un contrat individuel, ne sont pas régénérées pour un collectif : les conditions particulières du collectif ont leur propre modèle.

@@ -343,6 +343,7 @@ export const MODELES_NOTIFICATION: { code: string; canal: string; contenu: strin
   { code: 'CARTE_REVOQUEE', canal: 'SMS', contenu: 'Prospect Pro : la carte {{carte}} de {{assure}} est révoquée ({{motif}}). Une nouvelle carte numérique est disponible dans votre espace.' },
   { code: 'CODE_PRISE_EN_CHARGE', canal: 'SMS', contenu: 'Prospect Pro : code {{code}} pour ouvrir la prise en charge de {{assure}} chez {{prestataire}}. Ne le donnez qu\'au professionnel de santé qui vous reçoit. Valable 10 minutes.' },
   { code: 'PEC_URGENCE', canal: 'SMS', contenu: 'Prospect Pro : une prise en charge d\'urgence ({{numero}}) a été ouverte pour {{assure}} chez {{prestataire}}. Confirmez-la dès que possible avec le code qui vous sera envoyé, ou appelez la Compagnie.' },
+  { code: 'APPEL_PRIME_EMIS', canal: 'SMS', contenu: 'Prospect Pro : appel de prime {{numero}} de {{montant}}, à payer par virement avant le {{echeance}}. Le contrat est émis et les cartes activées à réception du paiement intégral.' },
   { code: 'REPONSE_PASSERELLE', canal: 'SMS', contenu: '{{texte}}' },
   { code: 'RDV_TELECONSULTATION', canal: 'SMS', contenu: 'Prospect Pro : téléconsultation {{numero}} le {{quand}} avec {{medecin}} ({{structure}}). Le médecin vous appellera par WhatsApp vidéo ; gardez votre carte et votre téléphone.{{ticket}} {{avertissement}} Annulation libre jusqu\'à 2 heures avant.' },
   { code: 'RAPPEL_TELECONSULTATION', canal: 'SMS', contenu: 'Prospect Pro : rappel de votre téléconsultation {{numero}} le {{quand}}. Le médecin vous appellera par WhatsApp vidéo.' },
@@ -580,6 +581,10 @@ export const SCHEMAS: { codeEvt: string; typeEvenement: string; journal: string;
   { codeEvt: 'EVT-05', typeEvenement: 'PAIEMENT_EXECUTE', journal: 'TRE', libelle: 'Paiement facture de commissions {{reference}}', lignes: [d('COMMISSIONS_A_PAYER', 'BRUT'), c('4371', 'RETENUE'), c('TRESORERIE', 'NET')] },
   { codeEvt: 'EVT-06', typeEvenement: 'DEPOT_REMBOURSE', journal: 'TRE', libelle: 'Restitution du compte de production {{reference}}', lignes: [d('COMPTE_PRODUCTION', 'MONTANT'), c('TRESORERIE', 'MONTANT')] },
   { codeEvt: 'EVT-07', typeEvenement: 'PRIME_ANTICIPATION_ACQUISE', journal: 'COM', libelle: 'Prime de renouvellement anticipé {{reference}}', lignes: [d('6431', 'MONTANT'), c('COMMISSIONS_A_PAYER', 'MONTANT')] },
+  // EVT-19 : paiement intégral d'un appel de prime collectif ; les virements reçus sont pris sur les encaissements en attente (471)
+  { codeEvt: 'EVT-19', typeEvenement: 'PAIEMENT_COLLECTIF_RECU', journal: 'EMI', libelle: 'Prime {{reference}} – contrat collectif {{police}}', lignes: EMISSION },
+  { codeEvt: 'EVT-19', typeEvenement: 'PAIEMENT_COLLECTIF_RECU', journal: 'ENC', libelle: 'Affectation des virements de l\'appel {{appel}} – police {{police}}', lignes: [d('TRESORERIE', 'ENCAISSE'), c('CLIENT', 'ENCAISSE')] },
+  { codeEvt: 'EVT-19', typeEvenement: 'PAIEMENT_COLLECTIF_RECU', journal: 'COM', libelle: 'Commission {{reference}} – contrat collectif {{police}}', lignes: COMMISSION },
   // EVT-08 et EVT-09 : facture mensuelle d'un prestataire validée, puis payée (SAN-RG-042, 043)
   { codeEvt: 'EVT-08', typeEvenement: 'FACTURE_MENSUELLE_VALIDEE', journal: 'SAN', libelle: 'Facture mensuelle {{reference}} – {{prestataire}}', lignes: [d('SINISTRES_BRANCHE', '*'), c('PRESTATAIRE', 'MONTANT')] },
   { codeEvt: 'EVT-09', typeEvenement: 'PAIEMENT_EXECUTE', journal: 'TRE', libelle: 'Paiement de la facture {{reference}} – {{prestataire}}', lignes: [d('PRESTATAIRE', 'MONTANT'), c('TRESORERIE', 'MONTANT')] },
@@ -662,6 +667,19 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
     contenu: ['# {{societe_raison_sociale}}', '## {{assure}}', 'Carte n° {{carte}}', 'Police n° {{police}}', 'Souscripteur : {{souscripteur}}', '{{groupe}}', 'Photo : depuis le dossier de souscription', '',
       'N° de série : {{serie}} – support valable jusqu\'au {{validite}}', '---', '**Verso**', 'QR code de vérification : jeton {{jeton}}', 'QR code de l\'annuaire des partenaires : {{annuaire}}',
       'Numéros utiles : {{telephone_compagnie}}', 'En cas de perte ou de vol, déclarez-le immédiatement dans votre espace assuré ou à votre bureau : la carte est révoquée et remplacée.'].join('\n'),
+  },
+  {
+    code: 'APPEL_PRIME', libelle: 'Appel de prime',
+    contenu: ['# Appel de prime n° {{numero}}', 'Souscripteur : **{{souscripteur}}** – proposition {{proposition}}', 'Date d\'effet demandée : {{date_effet}}', '| Collège | Adultes | Enfants | Prime nette |',
+      '{{#colleges}}| {{libelle}} | {{adultes}} | {{enfants}} | {{montant}} |', '{{/colleges}}', 'Prime nette : {{prime_nette}} – accessoires : {{accessoires}} – taxes : {{taxes}}', '**Montant à payer : {{total}}**, par virement, avant le {{echeance}}.',
+      '---', 'Le contrat est émis et les cartes des adhérents activées à la réception du paiement intégral : aucun droit n\'est ouvert auparavant. Un paiement partiel reste en attente.', 'Conakry, le {{date_document}}'].join('\n'),
+  },
+  {
+    code: 'CONDITIONS_PARTICULIERES_COLLECTIF', libelle: 'Conditions particulières du contrat collectif',
+    contenu: ['# Conditions particulières – contrat collectif n° {{police}}', 'Souscripteur : **{{souscripteur}}**', 'Période de garantie : du {{date_effet}} au {{date_fin}}', 'Nature du lien des adhérents : {{nature_lien}} ; adhésion {{adhesion}}.',
+      '## Collèges', '| Code | Collège | Formule | Tarif adulte | Tarif enfant |', '{{#colleges}}| {{code}} | {{libelle}} | {{formule}} | {{adulte}} | {{enfant}} |', '{{/colleges}}',
+      'Effectif couvert à l\'émission : {{effectif}} personne(s) ; prime totale : {{prime_totale}}.', '## Clause bénéficiaire collective', '{{clause}}', 'Désignation nominative par l\'adhérent : {{designation}}.',
+      '---', 'Les entrées et sorties sont déclarées par les représentants habilités ; une régularisation est émise chaque mois au prorata.', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
     code: 'CARNET_SANTE', libelle: 'Carnet de santé (export de l\'assuré)',

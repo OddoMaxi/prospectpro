@@ -313,6 +313,42 @@ console.log('Prises en charge et facturation : une clôturée avec ordonnance et
   await transaction(null, q => fac.etablirFacturesMensuelles(q, new Acteur(null), aujourdhui().slice(0, 7)));
 }
 
+console.log('Contrats collectifs : produit d\'entreprise, un contrat émis (virement intégral), un autre en attente de paiement…');
+{
+  const { proposerCatalogue, formuleEnVigueur } = await import('../src/modules/catalogue/service.js');
+  const { creerTiers } = await import('../src/modules/referentiels/tiers.js');
+  const col = await import('../src/modules/production/collectif.js');
+  const comite = new Acteur((await getPool().query(`SELECT id FROM utilisateur WHERE identifiant = 'comite'`)).rows[0].id);
+  const modele = async (code: string) => (await getPool().query(`SELECT id FROM modele_document WHERE code = $1`, [code])).rows[0].id;
+  const taxe = (await getPool().query(`SELECT id FROM code_taxe WHERE code = 'TPA'`)).rows[0].id;
+  const soins = (plafond: number) => ({ code: 'SOINS', libelle: 'Frais de soins', type: 'FRAIS_SOINS', tauxPriseEnCharge: 0.8, carenceJours: 0, beneficiaires: 'VICTIME', modeCalcul: 'COUT_REEL', plafond });
+  const deces = { code: 'DECES', libelle: 'Décès accidentel', type: 'DECES', tauxPriseEnCharge: 1, carenceJours: 0, beneficiaires: 'AYANTS_DROIT', modeCalcul: 'FORFAIT', capital: 20_000_000, ageMinDeces: 12 };
+  const tarifs = [{ qualite: 'ADULTE', ageMin: 18, ageMax: 65, primeNette: 1 }];
+  const dp = await transaction(c.gest.utilisateurId, async q => proposerCatalogue(q, c.gest, { type: 'CREER_PRODUIT', dateEffet: aujourdhui(), produit: {
+    code: '40', libelle: 'Santé entreprise', brancheBcrg: 'MALADIE', typeCouverture: 'FAMILLE', typeContrat: 'COLLECTIF', ageMin: 18, ageMax: 65,
+    modeleCgId: await modele('CONDITIONS_GENERALES'), modeleCpId: await modele('BULLETIN_ADHESION'), taxes: [taxe],
+    formules: [{ code: 'CADRE', libelle: 'Cadres', composition: { conjointsMax: 1, enfantsMax: 6, personnesMax: 8 }, accessoires: 50_000, ticketModerateur: 0.2, plafondAnnuelPersonne: 10_000_000, garanties: [soins(8_000_000), deces], tarifs },
+      { code: 'EMPLOYE', libelle: 'Employés', composition: { conjointsMax: 1, enfantsMax: 6, personnesMax: 8 }, accessoires: 50_000, ticketModerateur: 0.2, plafondAnnuelPersonne: 3_000_000, garanties: [soins(2_000_000), deces], tarifs }],
+  } }, 'Produit collectif'));
+  await valider(comite, dp.id);
+  const cadre = (await formuleEnVigueur(getPool(), dp.objet_id, 'CADRE', aujourdhui())).id, employe = (await formuleEnVigueur(getPool(), dp.objet_id, 'EMPLOYE', aujourdhui())).id;
+  const contrat = async (nom: string, tel: string, liste: string[]) => {
+    const s = await transaction(c.admin.utilisateurId, q => creerTiers(q, c.admin, { nature: 'MORALE', nom, telephone: tel, adresse: 'Conakry' }));
+    const rep = await transaction(c.admin.utilisateurId, q => creerTiers(q, c.admin, { nature: 'PHYSIQUE', nom: `DRH ${nom.split(' ').pop()}`, prenoms: 'Responsable', telephone: tel.replace(/.$/, '9'), date_naissance: '1978-01-01' }));
+    const p = await transaction(c.gest.utilisateurId, q => col.proposerContratCollectif(q, c.gest, { souscripteurId: s, produitId: dp.objet_id, bureauId: c.bureau, titulaireId: c.agent, dateEffet: aujourdhui(),
+      natureLien: 'Salariés', adhesionObligatoire: true, colleges: [{ code: 'CAD', libelle: 'Cadres', formuleId: cadre, tarifAdulte: 1_200_000, tarifEnfant: 400_000 }, { code: 'EMP', libelle: 'Employés', formuleId: employe, tarifAdulte: 600_000, tarifEnfant: 200_000 }],
+      representants: [{ tiersId: rep, fonction: 'Directeur des ressources humaines', gereEffectif: true, declarant: true }] }));
+    await transaction(c.gest.utilisateurId, q => col.importerListe(q, c.gest, p.policeId, liste.join('\n')));
+    const ap = await transaction(c.gest.utilisateurId, q => col.emettreAppelPrime(q, c.gest, p.policeId));
+    return { ...p, ap };
+  };
+  const a = await contrat('SOCIETE MINIERE DE BOKE', '+224621500100', ['CAMARA;Sekou;1980-01-01;+224622200001;CAD;Salariés;ADHERENT', 'CAMARA;Awa;2016-01-01;;CAD;Salariés;ENFANT;1',
+    'BAH;Oumar;1993-01-01;+224622200002;EMP;Salariés;ADHERENT', 'SOUMAH;Mariama;1991-05-05;+224622200003;EMP;Salariés;ADHERENT']);
+  await transaction(c.tresorier.utilisateurId, q => col.recevoirPaiementAppel(q, c.tresorier, a.ap.appelId, { montant: a.ap.montant, moyen: 'BANQUE', banque: 'OM', reference: 'VIR-SMB-001' }));
+  const b = await contrat('TRANSPORTS DU KALOUM', '+224621500200', ['KEITA;Lansana;1985-02-02;+224622300001;EMP;Salariés;ADHERENT', 'KEITA;Fanta;1987-03-03;;EMP;Salariés;CONJOINT;1']);
+  await transaction(c.tresorier.utilisateurId, q => col.recevoirPaiementAppel(q, c.tresorier, b.ap.appelId, { montant: 1_000_000, moyen: 'BANQUE', banque: 'OM', reference: 'VIR-TK-001' }));
+}
+
 // Comptes utilisables sans activation ni second facteur en développement (voir SECOND_FACTEUR_DISPENSE)
 await getPool().query(`UPDATE utilisateur SET statut = 'ACTIF' WHERE statut <> 'ACTIF'`);
 const comptes = (await getPool().query(`SELECT identifiant FROM utilisateur ORDER BY identifiant`)).rows.map(r => r.identifiant);

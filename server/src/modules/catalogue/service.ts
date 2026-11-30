@@ -284,19 +284,23 @@ export async function tarifer(q: Executant, formuleId: string, membres: MembreTa
   const primeNette = lignes.reduce((s, l) => s + l.primeNette, 0);
   const accessoires = Number(f.accessoires);
 
-  // Taxes du produit en vigueur à la date : pour chaque code lié, la version du taux en vigueur
+  const taxes = await taxesSur(q, f.produit_id, primeNette, accessoires, date);
+  const primeTotale = primeNette + accessoires + taxes.reduce((s, t) => s + t.montant, 0);
+  return { dateTarif, lignes, primeNette, accessoires, taxes, primeTotale };
+}
+
+/** Taxes du produit en vigueur à la date : pour chaque code lié, la version du taux en vigueur (assiette nette ou nette + accessoires). */
+export async function taxesSur(q: Executant, produitId: string, primeNette: number, accessoires: number, date: string) {
   const tx = await q.query<{ id: string; compte_id: string; code: string; libelle: string; taux: string; assiette: string }>(
     `SELECT DISTINCT ON (ct.code) ct.id, ct.compte_id, ct.code, ct.libelle, ct.taux, ct.assiette
        FROM produit_taxe pt JOIN code_taxe lien ON lien.id = pt.code_taxe_id JOIN code_taxe ct ON ct.code = lien.code
       WHERE pt.produit_id = $1 AND pt.supprime_le IS NULL AND pt.date_effet <= $2 AND (pt.date_fin IS NULL OR pt.date_fin > $2)
         AND ct.date_effet <= $2 AND ct.supprime_le IS NULL
-      ORDER BY ct.code, ct.date_effet DESC`, [f.produit_id, date]);
-  const taxes = tx.rows.map(t => {
+      ORDER BY ct.code, ct.date_effet DESC`, [produitId, date]);
+  return tx.rows.map(t => {
     const base = t.assiette === 'PRIME_NETTE' ? primeNette : primeNette + accessoires;
     return { code: t.code, libelle: t.libelle, taux: Number(t.taux), base, montant: Math.round(base * Number(t.taux)), codeTaxeId: t.id, compteId: t.compte_id };
   });
-  const primeTotale = primeNette + accessoires + taxes.reduce((s, t) => s + t.montant, 0);
-  return { dateTarif, lignes, primeNette, accessoires, taxes, primeTotale };
 }
 
 // ---------------------------------------------------------------- règles des bénéficiaires et de la garantie décès

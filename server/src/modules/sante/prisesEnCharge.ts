@@ -96,7 +96,8 @@ export async function verifier(q: Executant, acteur: Acteur, d: { jeton?: string
   const c = await lireCarte(q, v.carteId);
   const s = v.valide ? await soldes(q, c.police_assure_id) : { periode: null, soldes: [] };
   const carences = v.valide ? (await q.query<{ garantie: string; fin: string }>(
-    `SELECT g.libelle AS garantie, (pa.date_entree + g.carence_jours)::text AS fin FROM police_assure pa JOIN police p ON p.id = pa.police_id JOIN garantie g ON g.formule_id = p.formule_id
+    `SELECT g.libelle AS garantie, (pa.date_entree + g.carence_jours)::text AS fin FROM police_assure pa JOIN police p ON p.id = pa.police_id
+       LEFT JOIN adhesion ad ON ad.id = pa.adhesion_id LEFT JOIN college co ON co.id = ad.college_id JOIN garantie g ON g.formule_id = COALESCE(co.formule_id, p.formule_id)
       WHERE pa.id = $1 AND g.carence_jours > 0 AND g.supprime_le IS NULL AND pa.date_entree + g.carence_jours > current_date ORDER BY 2`, [c.police_assure_id])).rows : [];
   const autres = (await q.query<{ police: string }>(
     `SELECT p.numero AS police FROM police_assure pa JOIN police p ON p.id = pa.police_id

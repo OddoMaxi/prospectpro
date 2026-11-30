@@ -42,6 +42,7 @@ export const MENU: Rubrique[] = [
     rubrique: 'Production', entrees: [
       { libelle: 'Catalogue des produits', chemin: '/production/catalogue', droit: 'CATALOGUE:CONSULTER' },
       { libelle: 'Polices', chemin: '/production/polices', droit: 'SOUSCRIPTION:CONSULTER' },
+      { libelle: 'Contrats collectifs', chemin: '/production/collectifs', droit: 'CONTRAT_COLLECTIF:CONSULTER' },
       { libelle: 'Polices à renouveler', chemin: '/production/renouvellements', droit: 'SOUSCRIPTION:CONSULTER' },
       { libelle: 'Impayés', chemin: '/production/impayes', droit: 'AVENANT:CONSULTER' },
       { libelle: 'Réclamations', chemin: '/production/reclamations', droit: 'RECLAMATIONS:CONSULTER' },

@@ -16,6 +16,7 @@ import {
 } from '../modules/production/vieContrat.js';
 import { listerImpayes, traiterImpayes, validerEnvoi } from '../modules/production/nonPaiement.js';
 import { listerAlertes, traiterAlerte } from '../modules/conformite/alertes.js';
+import { ajouterAdherent, emettreAppelPrime, ficheCollectif, importerListe, listerCollectifs, proposerContratCollectif, recevoirPaiementAppel } from '../modules/production/collectif.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -241,6 +242,37 @@ export function routesProduction(): Router {
     const d = z.object({ statut: z.enum(['EN_EXAMEN', 'CLOSE']), decision: z.string().max(2000).optional() }).parse(req.body);
     await ecrire(req, q => traiterAlerte(q, req.acteur, uuid.parse(req.params.id), d));
     res.status(204).end();
+  });
+  // ---------------------------------------------------------------- contrats collectifs (§ 8.6 ; PROD-RG-030, 031, 080)
+  const college = z.object({ code: z.string().regex(/^[A-Za-z0-9]{1,10}$/), libelle: z.string().min(1).max(120), formuleId: uuid, tarifAdulte: z.number().int().positive(), tarifEnfant: z.number().int().nonnegative() });
+  const representant = z.object({ tiersId: uuid, fonction: z.string().min(2).max(80), gereEffectif: z.boolean(), declarant: z.boolean() });
+  r.get('/collectifs', droit('CONTRAT_COLLECTIF', 'CONSULTER'), async (req, res) => {
+    const f = z.object({ statut: z.string().max(20).optional() }).parse(req.query);
+    res.json(await listerCollectifs(getPool(), f));
+  });
+  r.post('/collectifs', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const d = z.object({ souscripteurId: uuid, produitId: uuid, bureauId: uuid, titulaireId: uuid, dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), natureLien: z.string().min(2).max(60),
+      adhesionObligatoire: z.boolean(), designationDeleguee: z.boolean().optional(), clauseBeneficiaire: z.string().max(1000).optional(), colleges: z.array(college).min(1).max(20),
+      representants: z.array(representant).min(1).max(20) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => proposerContratCollectif(q, req.acteur, d)));
+  });
+  r.get('/collectifs/titulaires', droit('CONTRAT_COLLECTIF', 'CONSULTER'), async (_req, res) => {
+    res.json((await getPool().query(`SELECT i.id, trim(COALESCE(t.prenoms, '') || ' ' || t.nom) AS nom, t.code_tiers AS code FROM intervenant i JOIN tiers t ON t.id = i.tiers_id
+                                      WHERE i.role = 'AGENT_GENERAL' AND i.statut = 'ACTIF' ORDER BY t.nom`)).rows);
+  });
+  r.get('/collectifs/:id', droit('CONTRAT_COLLECTIF', 'CONSULTER'), async (req, res) => { res.json(await ficheCollectif(getPool(), uuid.parse(req.params.id))); });
+  r.post('/collectifs/:id/adherents', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const d = z.object({ tiersId: uuid, college: z.string().max(10), natureLien: z.string().max(60), ayantsDroit: z.array(z.object({ tiersId: uuid, qualite: z.enum(['CONJOINT', 'ENFANT']) })).max(15).optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => ajouterAdherent(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/collectifs/:id/import', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const { contenu } = z.object({ contenu: z.string().min(1).max(2_000_000) }).parse(req.body);
+    res.json(await ecrire(req, q => importerListe(q, req.acteur, uuid.parse(req.params.id), contenu)));
+  });
+  r.post('/collectifs/:id/appels', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => { res.status(201).json(await ecrire(req, q => emettreAppelPrime(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/collectifs/appels/:id/paiements', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const d = z.object({ montant: z.number().int().positive(), moyen: z.enum(['BANQUE', 'MONNAIE_ELECTRONIQUE']), banque: z.string().min(1).max(20), reference: z.string().min(2).max(80) }).parse(req.body);
+    res.json(await ecrire(req, q => recevoirPaiementAppel(q, req.acteur, uuid.parse(req.params.id), d)));
   });
   return r;
 }

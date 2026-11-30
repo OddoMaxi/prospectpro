@@ -1,4 +1,5 @@
 /** Routes du back-office ; toute page hors connexion exige une session ouverte. */
+import { PageCollectifs, PageFicheCollectif } from './pages/production/Collectifs';
 import { PageAnnuaire } from './enligne/Annuaire';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Coquille } from './noyau/Coquille';
@@ -97,6 +98,8 @@ export function App() {
         <Route path="commercial/mouvements" element={<Protege droit="MOUVEMENT_PORTEFEUILLE:CONSULTER"><PageMouvementsPortefeuille /></Protege>} />
         <Route path="commercial/factures" element={<Protege droit="FACTURE_COMMISSION:CONSULTER"><PageFacturesCommissions /></Protege>} />
         <Route path="commercial/comptes-production" element={<Protege droit="COMPTE_PRODUCTION:CONSULTER"><PageComptesProduction /></Protege>} />
+        <Route path="production/collectifs" element={<Protege droit="CONTRAT_COLLECTIF:CONSULTER"><PageCollectifs /></Protege>} />
+        <Route path="production/collectifs/:id" element={<Protege droit="CONTRAT_COLLECTIF:CONSULTER"><PageFicheCollectif /></Protege>} />
         <Route path="production/polices" element={<Protege droit="SOUSCRIPTION:CONSULTER"><PagePolices /></Protege>} />
         <Route path="production/polices/:id" element={<Protege droit="SOUSCRIPTION:CONSULTER"><PageFichePolice /></Protege>} />
         <Route path="production/renouvellements" element={<Protege droit="SOUSCRIPTION:CONSULTER"><PageRenouvellements /></Protege>} />

@@ -59,7 +59,8 @@ async function nouveauSerie(q: Executant) {
 
 /** La formule de la police comporte une garantie de frais de soins (police santé). */
 async function estPoliceSante(q: Executant, policeId: string) {
-  return !!(await q.query(`SELECT 1 FROM police p JOIN garantie g ON g.formule_id = p.formule_id AND g.supprime_le IS NULL WHERE p.id = $1 AND g.type IN ('FRAIS_SOINS', 'TELECONSULTATION') LIMIT 1`, [policeId])).rowCount;
+  return !!(await q.query(`SELECT 1 FROM police p JOIN garantie g ON (g.formule_id = p.formule_id OR g.formule_id IN (SELECT formule_id FROM college WHERE police_id = p.id)) AND g.supprime_le IS NULL
+                            WHERE p.id = $1 AND g.type IN ('FRAIS_SOINS', 'TELECONSULTATION') LIMIT 1`, [policeId])).rowCount;
 }
 
 /**
@@ -68,15 +69,15 @@ async function estPoliceSante(q: Executant, policeId: string) {
  */
 export async function creerCartes(q: Executant, acteur: Acteur, policeId: string) {
   if (!(await estPoliceSante(q, policeId))) return [];
-  const manquants = (await q.query<{ id: string; rang_carte: string; numero: string }>(
-    `SELECT pa.id, pa.rang_carte, p.numero FROM police_assure pa JOIN police p ON p.id = pa.police_id
+  const manquants = (await q.query<{ id: string; rang_carte: string; numero: string; numero_adherent: string | null }>(
+    `SELECT pa.id, pa.rang_carte, p.numero, ad.numero_adherent FROM police_assure pa JOIN police p ON p.id = pa.police_id LEFT JOIN adhesion ad ON ad.id = pa.adhesion_id
       WHERE pa.police_id = $1 AND (pa.date_sortie IS NULL OR pa.date_sortie > current_date)
         AND NOT EXISTS (SELECT 1 FROM carte_assure c WHERE c.police_assure_id = pa.id AND c.statut <> 'REVOQUEE' AND c.supprime_le IS NULL) ORDER BY pa.rang_carte`, [policeId])).rows;
   const ids: string[] = [];
   for (const m of manquants) {
     const id = crypto.randomUUID(), serie = await nouveauSerie(q);
     await q.query(`INSERT INTO carte_assure (id, numero, police_assure_id, numero_serie, jeton_qr, statut, production) VALUES ($1,$2,$3,$4,$5,'ACTIVE','NUMERIQUE_SEULE')`,
-      [id, numeroCarte(m.numero, Number(m.rang_carte)), m.id, serie, randomBytes(24).toString('base64url')]);
+      [id, numeroCarte(m.numero, Number(m.rang_carte), m.numero_adherent ?? undefined), m.id, serie, randomBytes(24).toString('base64url')]);
     await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'carte_assure', objetId: id, apres: { serie, police: m.numero, rang: m.rang_carte } });
     ids.push(id);
   }
