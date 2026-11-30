@@ -21,6 +21,7 @@ import { envoyerRappels, traiterEcheances } from './modules/production/renouvell
 import { etablirFactures } from './modules/commercial/factures.js';
 import { expirerUrgences } from './modules/sante/prisesEnCharge.js';
 import { expirerPrescriptions } from './modules/sante/ordonnances.js';
+import { etablirFacturesMensuelles } from './modules/sante/factures.js';
 
 export interface Traitement { nom: string; cron: string; libelle: string; executer: () => Promise<unknown> }
 
@@ -52,6 +53,11 @@ export const TRAITEMENTS: Traitement[] = [
   quotidien('impayes-article-30', 'Primes impayées : relance, mise en demeure, suspension (PROD-RG-028)', '30 0 * * *', q => traiterImpayes(q, systeme)),
   quotidien('reprise-garanties', 'Reprise des polices suspendues payées la veille, à midi (PROD-RG-028)', '0 12 * * *', q => traiterImpayes(q, systeme)),
   quotidien('rappels-renouvellement', 'Rappels de renouvellement J-30, J-15, J-7, J-1 (PROD-RG-021)', '0 8 * * *', q => envoyerRappels(q)),
+  // Le 1er de chaque mois, factures mensuelles des prestataires pour le mois écoulé (SAN-RG-041)
+  quotidien('factures-prestataires', 'Factures mensuelles des prestataires de santé (SAN-RG-041)', '45 1 1 * *', q => {
+    const d = new Date(); d.setUTCDate(0);
+    return etablirFacturesMensuelles(q, systeme, d.toISOString().slice(0, 7));
+  }),
   quotidien('prescriptions-expirees', 'Ordonnances et bons d\'examens non servis à l\'échéance de leur validité (SAN-RG-023)', '15 0 * * *', q => expirerPrescriptions(q)),
   quotidien('urgences-provisoires', 'Prises en charge d\'urgence non confirmées dans le délai : actes non urgents rejetés (SAN-RG-090)', '*/15 * * * *', q => expirerUrgences(q, systeme)),
   quotidien('reclamations-escalade', 'Escalade des réclamations sans réponse à l\'échéance (§ 8.10)', '0 7 * * *', q => escaladerReclamations(q, systeme)),

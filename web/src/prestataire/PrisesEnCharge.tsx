@@ -227,8 +227,9 @@ export function PageFichePec() {
     setSaisie({ acteCode: '', montant: '', urgent: false, motifAccord: '' }); await f.recharger();
   });
   const cloturer = () => a.executer(async () => {
-    const t = await api<{ partCompagnie: number; ticketModerateur: number }>('POST', `/portail/prises-en-charge/${p.id}/cloture`);
-    avis(`Prise en charge clôturée : ${montant(t.partCompagnie)} GNF à la charge de la Compagnie, ${montant(t.ticketModerateur)} GNF de ticket modérateur à encaisser.`); await f.recharger();
+    const t = await api<{ partCompagnie: number; ticketModerateur: number; facture: { numero: string; statut: string; motif: string | null } | null }>('POST', `/portail/prises-en-charge/${p.id}/cloture`);
+    avis(`Prise en charge clôturée : ${montant(t.partCompagnie)} GNF à la charge de la Compagnie, ${montant(t.ticketModerateur)} GNF de ticket modérateur à encaisser. ${
+      !t.facture ? 'Aucune facture (rien à la charge de la Compagnie).' : t.facture.statut === 'CONFORME' ? `Facture ${t.facture.numero} conforme.` : `Facture ${t.facture.numero} : ${t.facture.motif}.`}`); await f.recharger();
   });
   return (<>
     <div className="pp-titre"><h1>{p.type === 'HOSPITALISATION' ? 'Hospitalisation – ' : ''}{p.numero} · {p.assure}</h1><StatutDe table={STATUTS_PEC} v={p.statut} />

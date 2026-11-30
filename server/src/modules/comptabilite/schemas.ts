@@ -30,6 +30,8 @@ export const REGLES = {
   DOTATIONS: 'Comptes de dotation des catégories d\'immobilisations',
   AMORTISSEMENTS: 'Comptes d\'amortissement des catégories d\'immobilisations',
   IMMOBILISATIONS: 'Compte d\'immobilisation de la catégorie du bien',
+  SINISTRES_BRANCHE: 'Compte de sinistres de la branche du produit (une ligne par branche)',
+  PRESTATAIRE: 'Auxiliaire du prestataire de santé (collectif 4681)',
 } as const;
 
 export const schemaDefinition = z.object({

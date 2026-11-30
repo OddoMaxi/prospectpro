@@ -11,6 +11,7 @@ import { useAction, useDonnees } from '../noyau/donnees';
 import { useSession } from '../noyau/session';
 import { CompteStatut, JournalStructure, PROFESSIONS } from '../pages/sante/Prestataires';
 import { PageFichePec, PagePrisesEnCharge, PageVerification } from './PrisesEnCharge';
+import { PageFactureMensuelle, PageMesFactures } from './Factures';
 
 interface Structure {
   id: string; code: string; nom: string; type: string; typeLibelle: string; professions: string[];
@@ -28,12 +29,14 @@ export function PortailPrestataire() {
       <header className="pp-entete">
         <div><b>Portail des prestataires</b><small>Prospect Pro</small></div>
         <nav>{soins && <><NavLink to="/prestataire/verification">Prise en charge</NavLink><NavLink to="/prestataire/prises-en-charge">En cours</NavLink></>}
-          {admin && <><NavLink to="/prestataire" end>Professionnels</NavLink><NavLink to="/prestataire/journal">Journal</NavLink></>}</nav>
+          {admin && <><NavLink to="/prestataire/factures">Mes factures</NavLink><NavLink to="/prestataire" end>Professionnels</NavLink><NavLink to="/prestataire/journal">Journal</NavLink></>}</nav>
         <div className="pp-moi"><span>{moi.prenoms} {moi.nom}</span><button className="lien" onClick={() => void fermer().then(() => aller('/connexion'))}>Se déconnecter</button></div>
       </header>
       <main className="pp-contenu">
         {admin || soins ? <Routes>
           <Route index element={admin ? <MesProfessionnels /> : <Navigate to="/prestataire/verification" replace />} />
+          {admin && <Route path="factures" element={<PageMesFactures />} />}
+          {admin && <Route path="factures/:id" element={<PageFactureMensuelle />} />}
           {admin && <Route path="journal" element={<JournalStructure url="/portail/journal" />} />}
           {soins && <Route path="verification" element={<PageVerification />} />}
           {soins && <Route path="prises-en-charge" element={<PagePrisesEnCharge />} />}

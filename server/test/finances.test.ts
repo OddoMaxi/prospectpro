@@ -126,7 +126,7 @@ describe('Journée comptable et clôture (FIN-RG-041, 060, 063, 072)', () => {
     expect(r.ppna).toBeGreaterThan(0);
     expect(r.reprise).toBeTruthy();
     expect(await solde('3212')).toBe(0); // provision constituée fin de mois puis reprise à l'ouverture
-    const e = (await getPool().query(`SELECT e.date_comptable::text, d.type_document FROM ecriture e JOIN document d ON d.id = e.piece_justificative_id WHERE e.reference = $1`, [`PPNA ${MOIS}`])).rows[0];
+    const e = (await getPool().query(`SELECT e.date_comptable::text, d.type_document FROM ecriture e JOIN document d ON d.id = e.piece_justificative_id WHERE e.reference = $1`, [`PROV ${MOIS}`])).rows[0];
     expect(e).toEqual({ date_comptable: fin, type_document: 'ETAT_PROVISIONS' });
     const x = (await getPool().query(`SELECT date_comptable::text FROM ecriture WHERE reference LIKE 'EXT %' ORDER BY cree_le DESC LIMIT 1`)).rows[0];
     expect(x.date_comptable).toBe(ajouterJours(fin, 1));

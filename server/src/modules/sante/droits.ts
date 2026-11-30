@@ -240,3 +240,13 @@ export async function consommer(q: Executant, r: Reservation, montantReel?: numb
 export async function liberer(q: Executant, r: Reservation) {
   for (const m of r.mouvements) await q.query('UPDATE compteur_garantie SET montant_reserve = montant_reserve - $2, actes_reserves = actes_reserves - $3 WHERE id = $1', [m.compteurId, m.montant, m.actes]);
 }
+
+/** Facture rejetée après validation de la prestation : le consommé est rendu aux compteurs (même calcul que consommer). */
+export async function restituer(q: Executant, r: Reservation, montantReel?: number) {
+  const total = r.mouvements[0]?.montant ?? 0;
+  const ratio = montantReel === undefined || total === 0 ? 1 : Math.min(1, montantReel / total);
+  for (const m of r.mouvements) {
+    await q.query('UPDATE compteur_garantie SET montant_consomme = montant_consomme - $2, actes_consommes = actes_consommes - $3 WHERE id = $1',
+      [m.compteurId, Math.round(m.montant * ratio), m.actes]);
+  }
+}

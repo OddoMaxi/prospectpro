@@ -32,6 +32,7 @@ import { destinataire, etat, lireCarte, verifierCarte } from './cartes.js';
 import { consommer, evaluerDroits, liberer, reserver, soldes, type Evaluation, type Reservation } from './droits.js';
 import { tarifEnVigueur } from './prestataires.js';
 import { annulerDispensation } from './ordonnances.js';
+import { genererFacturePrestation } from './factures.js';
 
 const OBJET_CODE = 'OUVERTURE_PEC';
 const hacher = (code: string, prestataireId: string, sel: string) => createHash('sha256').update(`${sel}:${prestataireId}:${code}`).digest('hex');
@@ -614,7 +615,9 @@ export async function cloturer(q: Executant, acteur: Acteur, pecId: string) {
   await q.query(`UPDATE prise_en_charge SET statut = 'CLOTUREE', cloturee_le = now(), cloturee_par = $2 WHERE id = $1`, [pecId, acteur.utilisateurId]);
   await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'prise_en_charge', objetId: pecId, apres: { statut: 'CLOTUREE', actes: l.length } });
   const t = await totaux(q, pecId);
-  return { numero: pec.numero, ...t };
+  // SAN-RG-032, 037, 040 : la facture de la prestation est générée et contrôlée à la clôture
+  const facture = await genererFacturePrestation(q, acteur, pecId);
+  return { numero: pec.numero, ...t, facture };
 }
 
 export async function annuler(q: Executant, acteur: Acteur, pecId: string, motif: string) {

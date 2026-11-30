@@ -12,6 +12,7 @@
  *   est paramétré, sinon ordonné par le comptable) ; dépôt daté et référencé (FIN-RG-094) ; paiement EVT-14 au journal
  *   de trésorerie ; une seule déclaration par taxe et par période.
  */
+import { prestationsAProvisionner } from '../sante/factures.js';
 import type { Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
 import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
@@ -73,24 +74,31 @@ export async function cloturerPeriode(q: Executant, acteur: Acteur, mois: string
       WHERE pp.date_debut <= $1 AND pp.date_fin > $1 AND po.statut NOT IN ('ANNULEE') ORDER BY po.numero`, [fin])).rows;
   const lignes = periodes.map(x => ({ ...x, ppna: ppna(Number(x.prime_nette), x.date_debut, x.date_fin, fin) })).filter(x => x.ppna > 0);
   const total = lignes.reduce((s, x) => s + x.ppna, 0);
+  // SAN-RG-045 : prestations santé validées dont la dette n'est pas encore constatée (provision pour sinistres à payer)
+  const sap = await prestationsAProvisionner(q, fin);
+  const psap = sap.reduce((s, x) => s + Number(x.montant), 0);
   let ecritureId: string | null = null, reprise: string | null = null;
-  if (total > 0) {
+  if (total + psap > 0) {
     const etat = await genererDocument(q, acteur, { modeleCode: 'ETAT_PPNA', typeDocument: 'ETAT_PROVISIONS', objet: { type: 'periode', id: p.id }, variables: {
-      mois: mois.split('-').reverse().join('/'), total: gnf(total),
+      mois: mois.split('-').reverse().join('/'), total: gnf(total), psap: gnf(psap),
+      psap_lignes: sap.map(x => ({ prestataire: x.prestataire, nombre: String(x.nombre), montant: gnf(Number(x.montant)) })),
       lignes: lignes.map(x => ({ police: x.numero, periode: `${x.date_debut.split('-').reverse().join('/')} – ${x.date_fin.split('-').reverse().join('/')}`, prime: gnf(Number(x.prime_nette)), ppna: gnf(x.ppna) })),
     } });
-    const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-13', reference: `PPNA ${mois}`, pieceDocumentId: etat.id, date: fin, montants: { PPNA: total } });
+    const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-13', reference: `PROV ${mois}`, pieceDocumentId: etat.id, date: fin, montants: { PPNA: total, PSAP: psap } });
     ecritureId = e!.id;
     for (const x of lignes) {
       await q.query(`INSERT INTO provision_calcul (periode_id, type, composante, objet_type, objet_id, montant, ecriture_id) VALUES ($1,'PPNA','Police','police',$2,$3,$4)`, [p.id, x.police_id, x.ppna, ecritureId]);
     }
+    for (const x of sap) {
+      await q.query(`INSERT INTO provision_calcul (periode_id, type, composante, objet_type, objet_id, montant, ecriture_id) VALUES ($1,'PSAP','Prestations santé','prestataire',$2,$3,$4)`, [p.id, x.prestataire_id, Number(x.montant), ecritureId]);
+    }
     // FIN-RG-063 : reprise automatique à l'ouverture de la période suivante
-    reprise = (await extourner(q, acteur, ecritureId, `Reprise de la PPNA de ${mois}`, ajouterJours(fin, 1))).numero;
+    reprise = (await extourner(q, acteur, ecritureId, `Reprise des provisions de ${mois}`, ajouterJours(fin, 1))).numero;
   }
   await q.query(`UPDATE periode SET statut = 'CLOTUREE', cloturee_par = $2, anomalies = '[]' WHERE id = $1`, [p.id, acteur.utilisateurId]);
-  await journaliser(q, { ...acteur.trace(), action: 'PARAMETRAGE', objetType: 'periode', objetId: p.id, apres: { mois, statut: 'CLOTUREE', ppna: total, polices: lignes.length, reprise, amortissements: amortissements.total } });
+  await journaliser(q, { ...acteur.trace(), action: 'PARAMETRAGE', objetType: 'periode', objetId: p.id, apres: { mois, statut: 'CLOTUREE', ppna: total, psap, polices: lignes.length, reprise, amortissements: amortissements.total } });
   await publier(q, acteur, { type: 'CLOTURE_PERIODE', objet: { type: 'periode', id: p.id }, charge: { mois, ppna: total }, cleIdempotence: `cloture:${mois}` });
-  return { mois, ppna: total, polices: lignes.length, reprise, amortissements: amortissements.total };
+  return { mois, ppna: total, psap, polices: lignes.length, reprise, amortissements: amortissements.total };
 }
 
 // ---------------------------------------------------------------- déclarations de taxes (FIN-RG-092, 093)

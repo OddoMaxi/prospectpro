@@ -74,6 +74,7 @@ export const MENU: Rubrique[] = [
       { libelle: 'Professionnels de santé', chemin: '/sante/professionnels', droit: 'PRESTATAIRES:CONSULTER' },
       { libelle: 'Cartes d\'assurés', chemin: '/sante/cartes', droit: 'CARTES_ASSURE:CONSULTER' },
       { libelle: 'Accords préalables', chemin: '/sante/accords', droit: 'ACCORD_PREALABLE:CONSULTER' },
+      { libelle: 'Contrôle des factures', chemin: '/sante/factures', droit: 'FACTURE_PRESTATAIRE:CONSULTER' },
       { libelle: 'Actes et médicaments', chemin: '/sante/nomenclatures', droit: 'NOMENCLATURES:CONSULTER' },
     ],
   },

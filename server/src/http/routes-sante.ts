@@ -19,6 +19,10 @@ import {
   ajouterActe, annuler, cloturer, completerAccord, confirmerUrgence, corbeilleAccords, deciderAccord, demanderCode, demanderProlongation, ficheDetaillee, fichePourStructure,
   ouvrir, ouvrirHospitalisation, ouvrirUrgence, pecsDeLaPolice, pecsDeLaStructure, rattacherSinistre, retirerActe, sortir, verifier,
 } from '../modules/sante/prisesEnCharge.js';
+import {
+  contesterLigne, deciderContestation, echeancesProches, examinerLigne, facturesDeMaStructure, ficheFacture, ficheFactureDeMaStructure, lignesAExaminer, listerFactures,
+  ordonnerPaiementFacture, soumettreFacture,
+} from '../modules/sante/factures.js';
 import { dispenser, prescrire, prescrireExamens, prescriptionsDeLaPec, retirerDispensation } from '../modules/sante/ordonnances.js';
 import { droit, ecrire } from './socle.js';
 
@@ -272,6 +276,20 @@ export function routesSante(): Router {
     const f = z.object({ recherche: z.string().max(60).optional() }).parse(req.query);
     res.json(await listerMedicaments(getPool(), f));
   });
+  // Factures du prestataire (PS-08 ; SAN-RG-041 à 044) : l'administrateur de la structure vérifie, conteste, soumet
+  r.get('/portail/factures', droit('MA_STRUCTURE', 'CONSULTER'), async (req, res) => { res.json(await facturesDeMaStructure(getPool(), req.acteur)); });
+  r.get('/portail/factures/:id', droit('MA_STRUCTURE', 'CONSULTER'), async (req, res) => { res.json(await ficheFactureDeMaStructure(getPool(), req.acteur, uuid.parse(req.params.id))); });
+  r.get('/portail/factures/:id/document', droit('MA_STRUCTURE', 'CONSULTER'), async (req, res) => {
+    const f = await ficheFactureDeMaStructure(getPool(), req.acteur, uuid.parse(req.params.id));
+    if (!f.document_id) { res.status(404).end(); return; }
+    const l = await ecrire(req, q => lireDocument(q, req.acteur, f.document_id!));
+    res.type(l.type).set('Content-Disposition', `inline; filename="${f.numero}.pdf"`).send(l.contenu);
+  });
+  r.post('/portail/factures/:id/soumission', droit('MA_STRUCTURE', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => soumettreFacture(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/portail/factures/:id/lignes/:ligne/contestation', droit('MA_STRUCTURE', 'CREER'), async (req, res) => {
+    const d = z.object({ motif: z.string().min(3).max(2000) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => contesterLigne(q, req.acteur, uuid.parse(req.params.id), uuid.parse(req.params.ligne), d.motif)));
+  });
   r.post('/portail/accords/:id/complement', droit('SOINS', 'CREER'), async (req, res) => {
     const d = z.object({ precisions: z.string().min(3).max(2000), pieces: z.array(uuid).max(20).optional() }).parse(req.body);
     await ecrire(req, q => completerAccord(q, req.acteur, uuid.parse(req.params.id), d));
@@ -284,6 +302,23 @@ export function routesSante(): Router {
     const d = z.object({ decision: z.enum(['ACCORDE', 'REFUSE', 'COMPLEMENT_DEMANDE']), motivation: z.string().min(3).max(2000) }).parse(req.body);
     res.json(await ecrire(req, q => deciderAccord(q, req.acteur, uuid.parse(req.params.id), d)));
   });
+  // Contrôle des factures (SA-02, SA-05)
+  r.get('/sante/factures', droit('FACTURE_PRESTATAIRE', 'CONSULTER'), async (req, res) => {
+    const f = z.object({ statut: z.string().max(20).optional() }).parse(req.query);
+    res.json({ factures: await listerFactures(getPool(), f), lignes: await lignesAExaminer(getPool()), echeances: await echeancesProches(getPool()) });
+  });
+  r.get('/sante/factures/:id', droit('FACTURE_PRESTATAIRE', 'CONSULTER'), async (req, res) => { res.json(await ficheFacture(getPool(), uuid.parse(req.params.id))); });
+  r.post('/sante/factures/lignes/:id/examen', droit('FACTURE_PRESTATAIRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ decision: z.enum(['CONFORME', 'REJETEE']), motif: z.string().min(3).max(300) }).parse(req.body);
+    await ecrire(req, q => examinerLigne(q, req.acteur, uuid.parse(req.params.id), d));
+    res.status(204).end();
+  });
+  r.post('/sante/factures/contestations/:id/decision', droit('FACTURE_PRESTATAIRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ decision: z.enum(['ACCEPTEE', 'REJETEE']), motif: z.string().min(3).max(2000) }).parse(req.body);
+    await ecrire(req, q => deciderContestation(q, req.acteur, uuid.parse(req.params.id), d));
+    res.status(204).end();
+  });
+  r.post('/sante/factures/:id/paiement', droit('FACTURE_PRESTATAIRE', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => ordonnerPaiementFacture(q, req.acteur, uuid.parse(req.params.id)))); });
   r.get('/polices/:id/prises-en-charge', droit('SOUSCRIPTION', 'CONSULTER'), async (req, res) => { res.json(await pecsDeLaPolice(getPool(), uuid.parse(req.params.id))); });
 
   return r;

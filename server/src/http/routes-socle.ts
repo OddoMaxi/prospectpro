@@ -1,4 +1,5 @@
 /** Moteurs communs exposés : documents et preuves, réclamations, motifs de blocage, supervision des événements et traitements. */
+import { echeancesProches } from '../modules/sante/factures.js';
 import express, { Router, type Request } from 'express';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -32,7 +33,7 @@ const FONCTION_DE_L_OBJET: Record<string, string> = {
   intervenant: 'AGREMENT', police: 'SOUSCRIPTION', dossier_souscription: 'SOUSCRIPTION', compte_production: 'COMPTE_PRODUCTION', approvisionnement: 'COMPTE_PRODUCTION',
   mandat_affectation: 'COMPTE_PRODUCTION', facture_commission: 'FACTURE_COMMISSION', ordre_paiement: 'PAIEMENT', piece_comptable: 'ECRITURE_MANUELLE',
   fiche_imputation: 'ECRITURE_MANUELLE', periode: 'ECRITURE_MANUELLE', declaration_taxe: 'DECLARATION_TAXE', demande_restitution: 'RESTITUTION', immobilisation: 'IMMOBILISATION', banque_operateur: 'PAIEMENT', prestataire: 'PRESTATAIRES', professionnel_sante: 'PRESTATAIRES', carte_assure: 'CARTES_ASSURE',
-  ordonnance: 'SOINS', bon_examen: 'SOINS',
+  ordonnance: 'SOINS', bon_examen: 'SOINS', facture_mensuelle: 'FACTURE_PRESTATAIRE',
 };
 async function droitSurObjet(req: Request, objetType: string, action: Action) {
   const f = FONCTION_DE_L_OBJET[objetType];
@@ -70,6 +71,11 @@ export function routesSocle(): Router {
     if (droits.has('SOCIETE:CONSULTER')) {
       const m = await champsManquants(getPool());
       if (m.length) alertes.push({ type: 'ALERTE', message: `Fiche de la Compagnie incomplète (${m.join(', ')}) : émissions et écritures bloquées`, lien: '/administration/compagnie' });
+    }
+    // CA-SAN-07 : échéance de paiement d'un prestataire à J-5 (Trésorerie, gestion santé)
+    if (droits.has('FACTURE_PRESTATAIRE:CONSULTER')) {
+      const e = await echeancesProches(getPool());
+      if (e.length) alertes.push({ type: 'ALERTE', message: `${e.length} facture(s) de prestataires à payer avant le ${e[0]!.echeance_paiement.split('-').reverse().join('/')} (délai de 30 jours)`, lien: '/sante/factures' });
     }
     if (droits.has('AUDIT:CONSULTER')) {
       const n = (await distributionsEnAnomalie()).length;

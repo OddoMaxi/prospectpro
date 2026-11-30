@@ -36,6 +36,7 @@ import { PageFichePrestataire, PageNomenclaturesSante, PagePrestataires, PagePro
 import { PortailPrestataire } from './prestataire/Portail';
 import { PageCartes } from './pages/sante/Cartes';
 import { PageAccords } from './pages/sante/Accords';
+import { PageControleFactures } from './pages/sante/Factures';
 import { PageFicheImmobilisation, PageImmobilisations } from './pages/comptabilite/Immobilisations';
 import { ApplicationAgent, ROLES_RESEAU } from './agent/Agent';
 import { PageCartesPro, PageMouvementsPortefeuille, PagePrescripteurs, PageVerificationCarte } from './pages/commercial/Reseau';
@@ -84,6 +85,7 @@ export function App() {
         <Route path="sante/prestataires" element={<Protege droit="PRESTATAIRES:CONSULTER"><PagePrestataires /></Protege>} />
         <Route path="sante/prestataires/:id" element={<Protege droit="PRESTATAIRES:CONSULTER"><PageFichePrestataire /></Protege>} />
         <Route path="sante/professionnels" element={<Protege droit="PRESTATAIRES:CONSULTER"><PageProfessionnels /></Protege>} />
+        <Route path="sante/factures" element={<Protege droit="FACTURE_PRESTATAIRE:CONSULTER"><PageControleFactures /></Protege>} />
         <Route path="sante/accords" element={<Protege droit="ACCORD_PREALABLE:CONSULTER"><PageAccords /></Protege>} />
         <Route path="sante/cartes" element={<Protege droit="CARTES_ASSURE:CONSULTER"><PageCartes /></Protege>} />
         <Route path="sante/nomenclatures" element={<Protege droit="NOMENCLATURES:CONSULTER"><PageNomenclaturesSante /></Protege>} />

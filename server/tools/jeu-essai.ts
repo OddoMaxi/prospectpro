@@ -240,7 +240,7 @@ console.log('Cartes : une carte physique demandée, une imprimée à remettre…
   await transaction(c.gest.utilisateurId, q => cartes.imprimerCarte(q, c.gest, b));
 }
 
-console.log('Prises en charge : une clôturée avec ordonnance et bon d\'analyses, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
+console.log('Prises en charge et facturation : une clôturée avec ordonnance et bon d\'analyses, sa facture mensuelle, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
 {
   const pec = await import('../src/modules/sante/prisesEnCharge.js');
   const { Refus } = await import('../src/modules/auth/service.js');
@@ -272,6 +272,9 @@ console.log('Prises en charge : une clôturée avec ordonnance et bon d\'analyse
   const k3 = await carte(polices[2]!.policeId);
   const u = await transaction(dr.utilisateurId, q => pec.ouvrirUrgence(q, dr, { carteId: k3.id, motif: 'Assuré inconscient admis aux urgences', photoComparee: true }));
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, u.id, { acteCode: 'C01', urgent: true }));
+  // Facture mensuelle de la clinique (préparée le 1er du mois ; ici pour le mois en cours)
+  const fac = await import('../src/modules/sante/factures.js');
+  await transaction(null, q => fac.etablirFacturesMensuelles(q, new Acteur(null), aujourdhui().slice(0, 7)));
 }
 
 // Comptes utilisables sans activation ni second facteur en développement (voir SECOND_FACTEUR_DISPENSE)
