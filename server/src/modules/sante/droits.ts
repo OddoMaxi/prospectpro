@@ -72,7 +72,7 @@ function garantieDe(garanties: Garantie[], famille: string): Garantie | null {
 }
 
 /** Évaluation des droits avant l'acte (réponse au prestataire), sans rien réserver. */
-export async function evaluerDroits(q: Executant, d: { policeAssureId: string; date?: string; accident?: boolean; lignes: LigneDemandee[] }): Promise<Evaluation> {
+export async function evaluerDroits(q: Executant, d: { policeAssureId: string; date?: string; accident?: boolean; dejaDecompte?: boolean; lignes: LigneDemandee[] }): Promise<Evaluation> {
   const date = d.date ?? aujourdhui();
   const pers = await personne(q, d.policeAssureId);
   const per = await periode(q, pers.police_id, date);
@@ -93,7 +93,8 @@ export async function evaluerDroits(q: Executant, d: { policeAssureId: string; d
 
   // Nombre d'actes de la personne (toutes prestations confondues, SAN-RG-027) : au plafond, aucune nouvelle prise en charge
   const actesPersonne = c.utilise('PERSONNE', null).actes;
-  const limitePersonne = pers.actes_annuel !== null && actesPersonne >= pers.actes_annuel;
+  // Un acte de plus dans une prise en charge déjà décomptée ne compte pas une nouvelle prestation
+  const limitePersonne = !d.dejaDecompte && pers.actes_annuel !== null && actesPersonne >= pers.actes_annuel;
 
   const lignes: LigneEvaluee[] = [];
   for (const [index, l] of d.lignes.entries()) {
@@ -123,10 +124,10 @@ export async function evaluerDroits(q: Executant, d: { policeAssureId: string; d
     }
     // Nombre d'actes (CA-SAN-03, 24) : la personne, puis la garantie
     if (!motif && limitePersonne) motif = `Nombre d'actes annuel atteint (${pers.actes_annuel}) : prise en charge refusée`;
-    if (!motif && g?.nombre_actes !== null && g?.nombre_actes !== undefined && c.utilise('GARANTIE', g.id).actes >= g.nombre_actes) motif = `Nombre d'actes de la garantie « ${g.libelle} » atteint (${g.nombre_actes})`;
+    if (!motif && !d.dejaDecompte && g?.nombre_actes !== null && g?.nombre_actes !== undefined && c.utilise('GARANTIE', g.id).actes >= g.nombre_actes) motif = `Nombre d'actes de la garantie « ${g.libelle} » atteint (${g.nombre_actes})`;
     const accordPrealable = !motif && !!g?.accord_prealable && (g.seuil_accord_prealable === null || l.montant > Number(g.seuil_accord_prealable));
     const part = motif ? 0 : Math.round(couvrable * Number(g!.taux_prise_en_charge));
-    lignes.push({ index, code, libelle, famille, quantite, montant: l.montant, garantieId: motif ? null : g!.id, garantie: g?.libelle ?? null, couvert: !motif, motif, accordPrealable,
+    lignes.push({ index, code, libelle, famille, quantite, montant: l.montant, garantieId: g?.id ?? null, garantie: g?.libelle ?? null, couvert: !motif, motif, accordPrealable,
       partCompagnie: part, ticketModerateur: motif ? 0 : couvrable - part, partNonCouverte: motif ? l.montant : l.montant - couvrable });
   }
 

@@ -15,6 +15,8 @@ import { entier } from '../../moteurs/parametres.js';
 export type Gravite = 'FAIBLE' | 'MOYENNE' | 'FORTE';
 export const TYPES_ALERTE: Record<string, string> = {
   CONCENTRATION_CODE_PRESCRIPTEUR: 'Concentration anormale de souscriptions sur un code prescripteur',
+  ACCIDENTS_REPETES: 'Qualifications « accident » rapprochées pour un même assuré (SAN-RG-092)',
+  CONSULTATIONS_RAPPROCHEES: 'Consultations de même spécialité rapprochées dans des structures différentes (SAN-RG-024)',
 };
 
 export async function leverAlerte(q: Executant, acteur: Acteur, d: { type: string; objet: { type: string; id: string }; gravite: Gravite; description: string; donnees?: Record<string, unknown> }) {

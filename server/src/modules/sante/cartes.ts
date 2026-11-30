@@ -34,7 +34,7 @@ export const MOTIFS_POLICE: Record<string, string> = {
   RESILIEE: 'Police résiliée', ANNULEE: 'Police annulée', PROPOSITION: 'Police non émise',
 };
 
-interface Carte {
+export interface Carte {
   id: string; numero: string; numero_serie: string; jeton_qr: string; statut: string; production: string; police_assure_id: string; validite_support: string | null;
   remplace_carte_id: string | null; groupe_sanguin: string | null; lieu_retrait: string | null; motif_production: string | null;
   police_id: string; police: string; statut_police: string; souscripteur_id: string; tiers_id: string; assure: string; date_naissance: string | null; date_sortie: string | null; bureau_gestion_id: string;
@@ -45,7 +45,7 @@ const SELECT_CARTE = `
          t.date_naissance::text, pa.date_sortie::text, p.bureau_gestion_id
     FROM carte_assure c JOIN police_assure pa ON pa.id = c.police_assure_id JOIN police p ON p.id = pa.police_id JOIN tiers t ON t.id = pa.tiers_id`;
 
-async function lireCarte(q: Executant, id: string, verrou = false): Promise<Carte> {
+export async function lireCarte(q: Executant, id: string, verrou = false): Promise<Carte> {
   const r = (await q.query<Carte>(`${SELECT_CARTE} WHERE c.id = $1 AND c.supprime_le IS NULL${verrou ? ' FOR UPDATE OF c' : ''}`, [id])).rows[0];
   if (!r) throw nonTrouve('Carte');
   return r;
@@ -86,7 +86,7 @@ export async function creerCartes(q: Executant, acteur: Acteur, policeId: string
 // ---------------------------------------------------------------- droits de la carte (SAN-RG-012, 013, 018)
 
 export interface EtatCarte { valide: boolean; etat: 'VALIDE' | 'BLOQUEE' | 'REVOQUEE'; motif: string | null }
-async function etat(q: Executant, c: Carte, jour = aujourdhui()): Promise<EtatCarte> {
+export async function etat(q: Executant, c: Carte, jour = aujourdhui()): Promise<EtatCarte> {
   if (c.statut === 'REVOQUEE') return { valide: false, etat: 'REVOQUEE', motif: 'Carte révoquée (remplacée)' };
   if (c.statut_police !== 'ACTIVE') return { valide: false, etat: 'BLOQUEE', motif: MOTIFS_POLICE[c.statut_police] ?? `Police ${c.statut_police.toLowerCase()}` };
   if (c.date_sortie && c.date_sortie <= jour) return { valide: false, etat: 'BLOQUEE', motif: 'Personne sortie du contrat' };
@@ -187,7 +187,7 @@ export async function imprimerCarte(q: Executant, acteur: Acteur, carteId: strin
 }
 
 /** Code de confirmation : l'assuré lui-même, ou le souscripteur pour un mineur ou un assuré sans téléphone (SAN-RG-015). */
-async function destinataire(q: Executant, c: Carte) {
+export async function destinataire(q: Executant, c: Carte) {
   const t = (await q.query<{ telephone: string | null; telephone_verifie: boolean | null }>('SELECT telephone, telephone_verifie FROM tiers WHERE id = $1', [c.tiers_id])).rows[0]!;
   const mineur = c.date_naissance ? age(c.date_naissance, aujourdhui()) < 18 : false;
   if (!mineur && t.telephone) return { tiersId: c.tiers_id, telephone: t.telephone };

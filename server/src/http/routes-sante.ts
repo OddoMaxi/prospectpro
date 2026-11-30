@@ -5,16 +5,20 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
-import { deposerPiece, TAILLE_MAX_PIECE } from '../moteurs/documents.js';
+import { deposerPiece, lireDocument, TAILLE_MAX_PIECE } from '../moteurs/documents.js';
 import {
   activerProfessionnel, ajouterProfessionnel, ajouterTarif, changerStatutPrestataire, changerStatutProfessionnel, creerPrestataire, definirOption, fichePrestataire,
   habiliterTeleconsultation, journalStructure, listerPrestataires, listerProfessionnels, modifierPrestataire, OPTIONS, professionnelsDe, proposerAgrementPrestataire,
   structureDe, typesPrestataire,
 } from '../modules/sante/prestataires.js';
 import { enregistrerActe, enregistrerMedicament, FAMILLES_ACTE, importer, listerActes, listerMedicaments } from '../modules/sante/nomenclatures.js';
-import { cartesDePolice, confirmerRemise, declarerGroupeSanguin, declarerPerte, demanderCartePhysique, demanderRemise, fileProduction, imprimerCarte, verifierCarte } from '../modules/sante/cartes.js';
+import { lireCarte, cartesDePolice, confirmerRemise, declarerGroupeSanguin, declarerPerte, demanderCartePhysique, demanderRemise, fileProduction, imprimerCarte, verifierCarte } from '../modules/sante/cartes.js';
 import { Refus } from '../modules/auth/service.js';
 import { evaluerDroits, soldes } from '../modules/sante/droits.js';
+import {
+  ajouterActe, annuler, cloturer, completerAccord, confirmerUrgence, corbeilleAccords, deciderAccord, demanderCode, demanderProlongation, ficheDetaillee, fichePourStructure,
+  ouvrir, ouvrirHospitalisation, ouvrirUrgence, pecsDeLaPolice, pecsDeLaStructure, rattacherSinistre, retirerActe, sortir, verifier,
+} from '../modules/sante/prisesEnCharge.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -127,7 +131,7 @@ export function routesSante(): Router {
   });
   r.get('/portail/cartes/verification', droit('SOINS', 'CONSULTER'), async (req, res) => {
     const d = z.object({ jeton: z.string().max(100).optional(), numero: z.string().max(30).optional() }).refine(x => x.jeton || x.numero).parse(req.query);
-    res.json(await verifierCarte(getPool(), d));
+    res.json(await ecrire(req, q => verifier(q, req.acteur, d)));
   });
 
   // ---------------------------------------------------------------- moteur de droits (SAN-RG-020 à 027)
@@ -174,5 +178,88 @@ export function routesSante(): Router {
     const s = await structureDe(getPool(), req.acteur.utilisateurId!);
     res.json(await journalStructure(getPool(), s.id));
   });
+  // ---------------------------------------------------------------- prises en charge (§ 9.7 ; SAN-RG-090 à 092)
+  const sansRefus = <T>(x: T | Refus): T => { if (x instanceof Refus) throw x.erreur; return x; };
+  const accident = z.object({ circonstances: z.string().min(3).max(2000), sinistreId: uuid.optional() }).optional();
+  const code = z.string().regex(/^\d{6}$/);
+  const motif = z.object({ motif: z.string().min(3).max(300) });
+  // SAN-RG-018 : photo affichée depuis le serveur (dossier de souscription), jamais lue sur la carte
+  r.get('/portail/cartes/:id/photo', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const c = await lireCarte(getPool(), uuid.parse(req.params.id));
+    const v = await verifierCarte(getPool(), { numero: c.numero });
+    if (!v.photoDocumentId) { res.status(404).end(); return; }
+    const l = await ecrire(req, q => lireDocument(q, req.acteur, v.photoDocumentId!));
+    res.type(l.type).set('Cache-Control', 'no-store').send(l.contenu);
+  });
+  r.get('/portail/actes', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const f = z.object({ recherche: z.string().max(60).optional() }).parse(req.query);
+    res.json(await listerActes(getPool(), { ...f, actifs: true }));
+  });
+  r.post('/portail/cartes/:id/code', droit('SOINS', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => demanderCode(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/portail/prises-en-charge', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ carteId: uuid, code, accident }).parse(req.body);
+    res.status(201).json(sansRefus(await ecrire(req, q => ouvrir(q, req.acteur, d))));
+  });
+  r.post('/portail/prises-en-charge/urgence', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ carteId: uuid, motif: z.string().min(3).max(2000), photoComparee: z.boolean(), accident }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => ouvrirUrgence(q, req.acteur, d)));
+  });
+  r.post('/portail/prises-en-charge/hospitalisation', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ carteId: uuid, code, dateEntree: date, dureePrevueJours: z.number().int().positive().max(365), devis: z.number().int().positive(), acteCode: z.string().max(20).optional(),
+      motif: z.string().min(3).max(300), pieces: z.array(uuid).max(20).optional(), accident }).parse(req.body);
+    res.status(201).json(sansRefus(await ecrire(req, q => ouvrirHospitalisation(q, req.acteur, d))));
+  });
+  r.get('/portail/prises-en-charge', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const { tous } = z.object({ tous: z.coerce.boolean().optional() }).parse(req.query);
+    res.json(await pecsDeLaStructure(getPool(), req.acteur, { enCours: !tous }));
+  });
+  r.get('/portail/prises-en-charge/:id', droit('SOINS', 'CONSULTER'), async (req, res) => { res.json(await fichePourStructure(getPool(), req.acteur, uuid.parse(req.params.id))); });
+  r.post('/portail/prises-en-charge/:id/actes', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ acteCode: z.string().min(1).max(20), montant: z.number().int().nonnegative().optional(), urgent: z.boolean().optional(),
+      accordPrealable: z.object({ motif: z.string().min(3).max(300), pieces: z.array(uuid).max(20).optional() }).optional() }).parse(req.body);
+    res.status(201).json(sansRefus(await ecrire(req, q => ajouterActe(q, req.acteur, uuid.parse(req.params.id), d))));
+  });
+  r.post('/portail/prises-en-charge/:id/actes/:acte/retrait', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = motif.parse(req.body);
+    await ecrire(req, q => retirerActe(q, req.acteur, uuid.parse(req.params.id), uuid.parse(req.params.acte), d.motif));
+    res.status(204).end();
+  });
+  r.post('/portail/prises-en-charge/:id/confirmation', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ code }).parse(req.body);
+    res.json(sansRefus(await ecrire(req, q => confirmerUrgence(q, req.acteur, uuid.parse(req.params.id), d.code))));
+  });
+  r.post('/portail/prises-en-charge/:id/sinistre', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ sinistreId: uuid }).parse(req.body);
+    await ecrire(req, q => rattacherSinistre(q, req.acteur, uuid.parse(req.params.id), d.sinistreId));
+    res.status(204).end();
+  });
+  r.post('/portail/prises-en-charge/:id/prolongation', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ jours: z.number().int().positive().max(180), montant: z.number().int().nonnegative(), motif: z.string().min(3).max(300) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => demanderProlongation(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/portail/prises-en-charge/:id/sortie', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ dateSortie: date, montantFacture: z.number().int().nonnegative() }).parse(req.body);
+    res.json(await ecrire(req, q => sortir(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/portail/prises-en-charge/:id/cloture', droit('SOINS', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => cloturer(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/portail/prises-en-charge/:id/annulation', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = motif.parse(req.body);
+    await ecrire(req, q => annuler(q, req.acteur, uuid.parse(req.params.id), d.motif));
+    res.status(204).end();
+  });
+  r.post('/portail/accords/:id/complement', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ precisions: z.string().min(3).max(2000), pieces: z.array(uuid).max(20).optional() }).parse(req.body);
+    await ecrire(req, q => completerAccord(q, req.acteur, uuid.parse(req.params.id), d));
+    res.status(204).end();
+  });
+  // Médecin-conseil : accords préalables, urgences à confirmer, accidents à qualifier
+  r.get('/sante/accords', droit('ACCORD_PREALABLE', 'CONSULTER'), async (_req, res) => { res.json(await corbeilleAccords(getPool())); });
+  r.get('/sante/prises-en-charge/:id', droit('ACCORD_PREALABLE', 'CONSULTER'), async (req, res) => { res.json(await ficheDetaillee(getPool(), uuid.parse(req.params.id))); });
+  r.post('/sante/accords/:id/decision', droit('ACCORD_PREALABLE', 'VALIDER'), async (req, res) => {
+    const d = z.object({ decision: z.enum(['ACCORDE', 'REFUSE', 'COMPLEMENT_DEMANDE']), motivation: z.string().min(3).max(2000) }).parse(req.body);
+    res.json(await ecrire(req, q => deciderAccord(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.get('/polices/:id/prises-en-charge', droit('SOUSCRIPTION', 'CONSULTER'), async (req, res) => { res.json(await pecsDeLaPolice(getPool(), uuid.parse(req.params.id))); });
+
   return r;
 }

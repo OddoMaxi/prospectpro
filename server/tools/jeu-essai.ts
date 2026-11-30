@@ -233,6 +233,36 @@ console.log('Cartes : une carte physique demandée, une imprimée à remettre…
   await transaction(c.gest.utilisateurId, q => cartes.imprimerCarte(q, c.gest, b));
 }
 
+console.log('Prises en charge : une clôturée, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
+{
+  const pec = await import('../src/modules/sante/prisesEnCharge.js');
+  const { Refus } = await import('../src/modules/auth/service.js');
+  const dr = new Acteur((await getPool().query(`SELECT id FROM utilisateur WHERE identifiant = 'dr.camara'`)).rows[0].id);
+  // Entrée au contrat il y a 60 jours : carence de 30 jours acquise
+  const carte = async (policeId: string) => {
+    await getPool().query(`UPDATE police_assure SET date_entree = current_date - 60 WHERE police_id = $1`, [policeId]);
+    return (await getPool().query(`SELECT c.id, t.telephone FROM carte_assure c JOIN police_assure pa ON pa.id = c.police_assure_id JOIN tiers t ON t.id = pa.tiers_id
+      WHERE pa.police_id = $1 AND c.statut = 'ACTIVE' ORDER BY pa.rang_carte LIMIT 1`, [policeId])).rows[0] as { id: string; telephone: string };
+  };
+  const ouvrirAvecCode = async (k: { id: string; telephone: string }, accident?: { circonstances: string }) => {
+    await transaction(dr.utilisateurId, q => pec.demanderCode(q, dr, k.id));
+    const code = sms.dernier(k.telephone)!.texte.match(/code (\d{6})/)![1]!;
+    const p = await transaction(dr.utilisateurId, q => pec.ouvrir(q, dr, { carteId: k.id, code, accident }));
+    if (p instanceof Refus) throw p.erreur;
+    return p;
+  };
+  const k1 = await carte(polices[0]!.policeId), k2 = await carte(polices[1]!.policeId);
+  const p1 = await ouvrirAvecCode(k1);
+  await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p1.id, { acteCode: 'C01' }));
+  await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p1.id, { acteCode: 'B02', montant: 45_000 }));
+  await transaction(dr.utilisateurId, q => pec.cloturer(q, dr, p1.id));
+  const p2 = await ouvrirAvecCode(k2, { circonstances: 'Chute à moto, plaie à l\'avant-bras' });
+  await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p2.id, { acteCode: 'C01' }));
+  const k3 = await carte(polices[2]!.policeId);
+  const u = await transaction(dr.utilisateurId, q => pec.ouvrirUrgence(q, dr, { carteId: k3.id, motif: 'Assuré inconscient admis aux urgences', photoComparee: true }));
+  await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, u.id, { acteCode: 'C01', urgent: true }));
+}
+
 // Comptes utilisables sans activation ni second facteur en développement (voir SECOND_FACTEUR_DISPENSE)
 await getPool().query(`UPDATE utilisateur SET statut = 'ACTIF' WHERE statut <> 'ACTIF'`);
 const comptes = (await getPool().query(`SELECT identifiant FROM utilisateur ORDER BY identifiant`)).rows.map(r => r.identifiant);

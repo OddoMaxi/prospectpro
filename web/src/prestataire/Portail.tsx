@@ -1,7 +1,7 @@
 /**
  * Portail des prestataires (§ 9.4.1, 9.14). Sous-lot 3.1 : l'administrateur du prestataire gère les professionnels de
  * sa structure (création du compte nominatif, activation, désactivation) et consulte le journal de la structure.
- * Les écrans des professionnels (vérification, prise en charge, carnet, factures) s'y ajoutent aux sous-lots suivants.
+ * Sous-lot 3.4 : les professionnels vérifient la carte et ouvrent les prises en charge (PrisesEnCharge.tsx).
  */
 import { useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { Carte, Champ, Chargement, Message, MessageErreur, Modale, useAvis } fro
 import { useAction, useDonnees } from '../noyau/donnees';
 import { useSession } from '../noyau/session';
 import { CompteStatut, JournalStructure, PROFESSIONS } from '../pages/sante/Prestataires';
+import { PageFichePec, PagePrisesEnCharge, PageVerification } from './PrisesEnCharge';
 
 interface Structure {
   id: string; code: string; nom: string; type: string; typeLibelle: string; professions: string[];
@@ -21,19 +22,24 @@ export function PortailPrestataire() {
   const aller = useNavigate();
   if (!moi) return <Navigate to="/connexion" replace />;
   const admin = peut('MA_STRUCTURE:CONSULTER');
+  const soins = peut('SOINS:CONSULTER');
   return (
     <div className="pp-app">
       <header className="pp-entete">
         <div><b>Portail des prestataires</b><small>Prospect Pro</small></div>
-        <nav>{admin && <><NavLink to="/prestataire" end>Professionnels</NavLink><NavLink to="/prestataire/journal">Journal</NavLink></>}</nav>
+        <nav>{soins && <><NavLink to="/prestataire/verification">Prise en charge</NavLink><NavLink to="/prestataire/prises-en-charge">En cours</NavLink></>}
+          {admin && <><NavLink to="/prestataire" end>Professionnels</NavLink><NavLink to="/prestataire/journal">Journal</NavLink></>}</nav>
         <div className="pp-moi"><span>{moi.prenoms} {moi.nom}</span><button className="lien" onClick={() => void fermer().then(() => aller('/connexion'))}>Se déconnecter</button></div>
       </header>
       <main className="pp-contenu">
-        {admin ? <Routes>
-          <Route index element={<MesProfessionnels />} />
-          <Route path="journal" element={<JournalStructure url="/portail/journal" />} />
+        {admin || soins ? <Routes>
+          <Route index element={admin ? <MesProfessionnels /> : <Navigate to="/prestataire/verification" replace />} />
+          {admin && <Route path="journal" element={<JournalStructure url="/portail/journal" />} />}
+          {soins && <Route path="verification" element={<PageVerification />} />}
+          {soins && <Route path="prises-en-charge" element={<PagePrisesEnCharge />} />}
+          {soins && <Route path="prises-en-charge/:id" element={<PageFichePec />} />}
           <Route path="*" element={<Navigate to="/prestataire" replace />} />
-        </Routes> : <Message>Votre compte de professionnel de santé est actif. La vérification des droits et la prise en charge des assurés ouvrent avec le module des prises en charge.</Message>}
+        </Routes> : <Message>Votre compte ne donne accès à aucun écran du portail.</Message>}
       </main>
     </div>
   );

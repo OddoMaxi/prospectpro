@@ -28,7 +28,8 @@ async function requete(methode: string, chemin: string, corps?: unknown, jetonPa
   });
   if (!r.ok) {
     const e = await r.json().catch(() => ({ code: 'ERREUR', message: `Erreur ${r.status}` }));
-    if (r.status === 401 && !jetonParticulier && jeton && chemin !== '/auth/connexion') { definirJeton(null); surExpiration(); }
+    // Un code à usage unique faux (assuré, signataire) n'est pas une session expirée
+    if (r.status === 401 && !['CODE_INCORRECT', 'CODE_EXPIRE'].includes(e.code) && !jetonParticulier && jeton && chemin !== '/auth/connexion') { definirJeton(null); surExpiration(); }
     throw new ErreurApi(r.status, e.code ?? 'ERREUR', e.message ?? `Erreur ${r.status}`, e.details);
   }
   return r;

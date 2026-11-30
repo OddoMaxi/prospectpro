@@ -372,3 +372,22 @@ label input[type=checkbox], label input[type=radio] { vertical-align: middle; ma
 .jauge > div { height: 100%; background: var(--vert); }
 .jauge > div.orange { background: var(--orange); }
 .jauge > div.rouge { background: var(--rouge); }
+
+/* Portail : prises en charge (PS-01 à PS-06) */
+.ps-verif { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 900px) { .ps-verif { grid-template-columns: 1fr; } }
+.ps-scan { border: 1.5px dashed var(--bord); border-radius: 10px; padding: 36px 12px; text-align: center; color: var(--doux, #6b7280); margin-bottom: 12px;
+  background: repeating-linear-gradient(45deg, transparent 0 10px, #0000000a 10px 20px); }
+.ps-identite { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 10px; }
+.ps-photo { width: 96px; height: 112px; border-radius: 10px; background: #dde5f2; display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; font-size: 11px; text-align: center; color: #6b7280; }
+.ps-photo img { width: 100%; height: 100%; object-fit: cover; }
+.ps-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.ps-dl dt { color: #6b7280; }
+.ps-dl dd { margin: 0; }
+.ps-code { font-size: 22px; letter-spacing: 8px; font-family: monospace; max-width: 180px; }
+.ps-saisie { border-top: 1px solid var(--bord); margin-top: 14px; padding-top: 12px; }
+.ps-accord { padding: 8px 0; border-bottom: 1px solid var(--bord); display: grid; gap: 2px; }
+.ps-accord:last-child { border-bottom: 0; }
+label.case { display: flex; gap: 8px; align-items: center; font-weight: normal; }
+.champ label.case { display: flex; margin: 0; }
+.champ label.case input[type="checkbox"] { width: auto; flex: none; }

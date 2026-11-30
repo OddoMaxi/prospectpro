@@ -1,5 +1,5 @@
 /** Consommation et soldes (SAN-RG-020 à 022, 027) : compteurs de la période de garantie, par personne. */
-import { date, montant } from '../../noyau/api';
+import { date, dateHeure, montant } from '../../noyau/api';
 import { Carte, Chargement } from '../../noyau/composants';
 import { useDonnees } from '../../noyau/donnees';
 
@@ -36,7 +36,22 @@ export function ConsommationPolice({ policeId }: { policeId: string }) {
   return (
     <Carte titre="Consommation et soldes">
       {!l.donnees ? <Chargement /> : !l.donnees.length ? <div className="vide">Aucune personne couverte.</div> : <div className="grille deux">{l.donnees.map(p => <SoldesVue key={p.id} p={p} />)}</div>}
+      <PecsPolice policeId={policeId} />
       <p className="doux">Les compteurs portent sur l'année d'assurance : réservés à l'ouverture d'une prise en charge, consommés à sa validation. Les montants médicaux détaillés ne sont visibles que du médecin-conseil.</p>
     </Carte>
   );
 }
+
+const STATUTS: Record<string, string> = { OUVERTE: 'Ouverte', PROVISOIRE: 'Urgence provisoire', CLOTUREE: 'Clôturée', ANNULEE: 'Annulée', REJETEE: 'Rejetée' };
+/** Prises en charge de la police : montants seulement, sans détail médical. */
+function PecsPolice({ policeId }: { policeId: string }) {
+  const l = useDonnees<{ id: string; numero: string; type: string; statut: string; ouverte_le: string; assure: string; prestataire: string; montant: number; part_compagnie: number; reste_a_charge: number }[]>(`/polices/${policeId}/prises-en-charge`);
+  if (!l.donnees?.length) return null;
+  return (<>
+    <h3>Prises en charge</h3>
+    <table className="tableau"><thead><tr><th>Numéro</th><th>Assuré</th><th>Structure</th><th>Ouverte</th><th className="nombre">Montant</th><th className="nombre">Part Compagnie</th><th className="nombre">Reste à charge</th><th>Statut</th></tr></thead>
+      <tbody>{l.donnees.map(p => <tr key={p.id}><td className="code">{p.numero}</td><td>{p.assure}</td><td>{p.prestataire}</td><td>{dateHeure(p.ouverte_le)}</td>
+        <td className="nombre">{montant(p.montant)}</td><td className="nombre">{montant(p.part_compagnie)}</td><td className="nombre">{montant(p.reste_a_charge)}</td><td>{STATUTS[p.statut] ?? p.statut}</td></tr>)}</tbody></table>
+  </>);
+}
+
