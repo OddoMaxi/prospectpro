@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { api, dateHeure, montant } from '../../noyau/api';
 import { Carte, Champ, Chargement, Indicateur, Message, MessageErreur, Page, useAvis } from '../../noyau/composants';
 import { useAction, useDonnees } from '../../noyau/donnees';
+import { DetailEntree, type Entree } from '../../prestataire/Carnet';
 import { STATUTS_ACCORD, STATUTS_ACTE_PUBLIC, STATUTS_PEC, StatutDe, TYPES_ACCORD } from '../../prestataire/PrisesEnCharge';
 
 interface Demande {
   id: string; type: string; motif: string; montant_estime: string | null; statut: string; demande_le: string; heures: number; pieces: string[] | null; donnees: Record<string, unknown> | null;
   pec_id: string; pec: string; type_pec: string; statut_pec: string; motif_urgence: string | null; circonstances_accident: string | null; provisoire_jusqu_au: string | null;
-  assure: string; carte: string; prestataire: string; demande_par: string | null;
+  assure: string; tiers_id: string; carte: string; prestataire: string; demande_par: string | null;
 }
 interface Fiche { actes: { id: string; acte_code: string; libelle: string; garantie: string; montant: string; part_compagnie: string; statut: string; motif: string | null; realise_par: string }[] }
 
@@ -60,6 +61,7 @@ function Decision({ d, apres }: { d: Demande; apres: (m: string) => void }) {
           {d.donnees?.precisions ? <><dt>Précisions</dt><dd>{String(d.donnees.precisions)}</dd></> : null}
           <dt>Pièces</dt><dd>{d.pieces?.length ? `${d.pieces.length} pièce(s)` : 'Aucune'}</dd>
         </dl>
+        <CarnetMedecinConseil tiersId={d.tiers_id} motif={`Examen de la demande ${d.pec}`} />
         {f.donnees && !!f.donnees.actes.length && <table className="tableau" style={{ marginTop: 12 }}><thead><tr><th>Acte</th><th className="nombre">Montant</th><th className="nombre">Part Compagnie</th><th>Statut</th></tr></thead>
           <tbody>{f.donnees.actes.map(x => <tr key={x.id}><td><span className="code">{x.acte_code}</span> {x.libelle}<br /><small className="doux">{x.garantie} · {x.realise_par}</small></td>
             <td className="nombre">{montant(x.montant)}</td><td className="nombre">{montant(x.part_compagnie)}</td><td><StatutDe table={STATUTS_ACTE_PUBLIC} v={x.statut} /></td></tr>)}</tbody></table>}
@@ -79,3 +81,15 @@ function Decision({ d, apres }: { d: Demande; apres: (m: string) => void }) {
     </div>
   );
 }
+
+/** SAN-RG-052 : le médecin-conseil voit le carnet complet ; la consultation est journalisée et visible de l'assuré. */
+function CarnetMedecinConseil({ tiersId, motif }: { tiersId: string; motif: string }) {
+  const [entrees, setEntrees] = useState<Entree[] | null>(null);
+  const a = useAction();
+  return (<div style={{ marginTop: 12 }}>
+    {!entrees ? <button className="lien" disabled={a.enCours} onClick={() => void a.executer(async () => setEntrees((await api<{ entrees: Entree[] }>('POST', `/sante/carnets/${tiersId}`, { motif })).entrees))}>Consulter le carnet de santé (accès journalisé)</button>
+      : !entrees.length ? <div className="vide">Carnet vide.</div> : entrees.map(e => <DetailEntree key={e.id} e={e} />)}
+    <MessageErreur erreur={a.erreur} />
+  </div>);
+}
+

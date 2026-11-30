@@ -7,6 +7,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, date, ErreurApi, montant } from '../noyau/api';
 import { CarteNumeriqueVue, type CarteNumerique } from '../pages/sante/Cartes';
 import { SoldesVue, type SoldesPersonne } from '../pages/sante/Consommation';
+import { DetailEntree, type Entree } from '../prestataire/Carnet';
 
 const CLE = 'prospectpro.enligne';
 const lire = () => { try { return JSON.parse(sessionStorage.getItem(CLE) ?? 'null') as { jeton: string; nom: string } | null; } catch { return null; } };
@@ -122,6 +123,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {!!espace?.polices.length && <MesCartes />}
     {!!espace?.polices.length && <MaConsommation />}
     {!!espace?.polices.length && <MesOrdonnances />}
+    {!!espace?.polices.length && <MonCarnet />}
     {!!espace?.polices.length && <section className="el-carte"><h2>Mes contrats</h2>{espace.polices.map(p => <div key={p.id} className="el-ligne"><b className="code">{p.numero}</b><span>{p.produit}</span><span className="doux">échéance {date(p.echeance)}</span></div>)}</section>}
     <section className="el-carte"><h2>Formule</h2>
       <div className="el-formules">{offre.formules.map(f => <button key={f.id} className={`el-formule${choix === f.id ? ' choisie' : ''}`} onClick={() => setChoix(f.id)}>
@@ -321,6 +323,37 @@ function MesOrdonnances() {
         <ul>{b.actes.map(x => <li key={x.acteCode}>{x.libelle}{b.realises.includes(x.acteCode) ? ' – réalisé' : ''}</li>)}</ul></div>)}
     </div>)}
     <p className="doux">Présentez votre carte dans toute pharmacie ou tout laboratoire du réseau : le professionnel voit vos prescriptions en cours de validité.</p>
+  </section>;
+}
+
+/** § 9.10 : carnet de santé (le sien, et celui des mineurs qu'il représente), accès, masquage, export (SAN-RG-053 à 056). */
+function MonCarnet() {
+  const session = lire();
+  const [personnes, setPersonnes] = useState<{ tiers_id: string; nom: string }[]>([]);
+  const [choix, setChoix] = useState<string | null>(null);
+  const [c, setC] = useState<{ entrees: Entree[]; acces: { horodatage: string; acces_urgence: boolean; motif: string | null; refuse: boolean; qui: string; structure: string | null }[] } | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const charger = useCallback((id: string) => { setChoix(id); void api<typeof c>('GET', `/public/en-ligne/carnets/${id}`, undefined, session?.jeton).then(setC).catch(e => setErreur((e as Error).message)); }, [session?.jeton]);
+  useEffect(() => { void api<{ tiers_id: string; nom: string }[]>('GET', '/public/en-ligne/carnets', undefined, session?.jeton).then(l => { setPersonnes(l); if (l[0]) charger(l[0].tiers_id); }).catch(() => setPersonnes([])); }, [session?.jeton, charger]);
+  if (!personnes.length) return null;
+  const masquer = (id: string, masque: boolean) => void api('POST', `/public/en-ligne/carnets/entrees/${id}/masquage`, { masque }, session?.jeton).then(() => choix && charger(choix)).catch(e => setErreur((e as Error).message));
+  const exporter = async () => {
+    const r = await fetch(`/api/public/en-ligne/carnets/${choix}/export`, { headers: { Authorization: `Bearer ${session?.jeton}` } });
+    if (!r.ok) { setErreur('Export impossible'); return; }
+    const u = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = u; a.download = 'carnet-de-sante.pdf'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60_000);
+  };
+  return <section className="el-carte"><h2>Mon carnet de santé</h2>
+    {personnes.length > 1 && <div className="el-onglets">{personnes.map(p => <button key={p.tiers_id} className={choix === p.tiers_id ? 'actif' : ''} onClick={() => charger(p.tiers_id)}>{p.nom}</button>)}</div>}
+    {erreur && <p className="message erreur">{erreur}</p>}
+    {c && <>
+      {!c.entrees.length ? <p className="doux">Carnet vide : il se remplit lors de vos prises en charge.</p> : c.entrees.map(e => <Fragment key={e.id}><DetailEntree e={e} />
+        {e.sensible && <button className="lien" onClick={() => masquer(e.id, !e.masque)}>{e.masque ? 'Rendre visible aux professionnels' : 'Masquer aux autres professionnels'}</button>}</Fragment>)}
+      <button className="bouton secondaire" onClick={() => void exporter()}>Exporter mon carnet (PDF)</button>
+      <h3>Qui a consulté ce carnet</h3>
+      {!c.acces.length ? <p className="doux">Aucun accès.</p> : <ul className="el-acces">{c.acces.map((x, i) => <li key={i}>{new Date(x.horodatage).toLocaleString('fr-FR', { timeZone: 'Africa/Conakry' })} · {x.qui}{x.structure ? `, ${x.structure}` : ''}
+        {x.acces_urgence ? ` · accès d'urgence : ${x.motif}` : ''}{x.refuse ? ' · refusé' : ''}</li>)}</ul>}
+      <p className="doux">Seuls les professionnels agréés qui vous prennent en charge, avec votre code, et le médecin-conseil accèdent à votre carnet. Un élément sensible masqué reste visible de son auteur et peut être consulté en urgence ; vous en êtes alors averti.</p>
+    </>}
   </section>;
 }
 

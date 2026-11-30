@@ -20,6 +20,7 @@ import { routesAgent } from './http/routes-agent.js';
 import { routesPubliques, routesReseau } from './http/routes-reseau.js';
 import { routesCanalDigital, routesEnLignePubliques } from './http/routes-en-ligne.js';
 import { routesSante } from './http/routes-sante.js';
+import { configurerCarnet } from './modules/sante/carnet.js';
 import { configurerStockage, StockageLocal } from './moteurs/documents.js';
 // Enregistrement des opérations soumises à validation
 import './modules/parametrage/service.js';
@@ -43,6 +44,7 @@ export function creerApplication(config: Config) {
     : new GardienLocal(Buffer.from(config.CLE_MAITRESSE_LOCALE!, 'hex'));
   const ctx: ContexteAuth = { jwtSecret: config.JWT_SECRET, chiffrement: new MoteurChiffrement(gardien), dispenseSecondFacteur: new Set(config.SECOND_FACTEUR_DISPENSE) };
   configurerStockage(new StockageLocal(config.STOCKAGE_DIR));
+  configurerCarnet(ctx.chiffrement);
 
   const app = express();
   app.disable('x-powered-by');

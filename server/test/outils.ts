@@ -1,4 +1,6 @@
 /** Outils communs : base vidée, installation, acteurs, création rapide d'utilisateurs. */
+import { configurerCarnet } from '../src/modules/sante/carnet.js';
+import { GardienLocal, MoteurChiffrement } from '../src/moteurs/chiffrement.js';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { fermerPool, getPool, initialiserPool, transaction } from '../src/db/pool.js';
@@ -16,6 +18,8 @@ brancherAdaptateur('SMS', sms);
 
 export async function ouvrir() {
   initialiserPool(URL_TEST);
+  // Carnet de santé : clé maîtresse de test fixe (les clés de données sont recréées avec la base)
+  configurerCarnet(new MoteurChiffrement(new GardienLocal(Buffer.alloc(32, 7))));
   return getPool();
 }
 export const fermer = fermerPool;

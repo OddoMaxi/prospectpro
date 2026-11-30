@@ -7,6 +7,7 @@
  *   et en recette, un paiement simulé remplace l'interface de l'opérateur.
  */
 import { prescriptionsDuClient } from '../modules/sante/ordonnances.js';
+import { carnetDuClient, carnetsGeres, exporterCarnet, masquer } from '../modules/sante/carnet.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
@@ -151,6 +152,18 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
   });
   // § 9.7 étape 5 : ordonnances et bons transmis à l'espace assuré
   s.get('/prescriptions', async (req, res) => { res.json(await prescriptionsDuClient(getPool(), req.clientEnLigne!)); });
+  // § 9.10 : carnet de santé de l'assuré (et des mineurs dont il est le représentant), accès, masquage, export
+  s.get('/carnets', async (req, res) => { res.json(await carnetsGeres(getPool(), req.clientEnLigne!)); });
+  s.get('/carnets/:tiers', async (req, res) => { res.json(await carnetDuClient(getPool(), req.clientEnLigne!, uuid.parse(req.params.tiers))); });
+  s.get('/carnets/:tiers/export', async (req, res) => {
+    const pdf = await exporterCarnet(getPool(), req.clientEnLigne!, uuid.parse(req.params.tiers));
+    res.type('application/pdf').set('Content-Disposition', 'attachment; filename="carnet-de-sante.pdf"').set('Cache-Control', 'no-store').send(pdf);
+  });
+  s.post('/carnets/entrees/:id/masquage', async (req, res) => {
+    const { masque } = z.object({ masque: z.boolean() }).parse(req.body);
+    await ecrire(req, q => masquer(q, req.clientEnLigne!, uuid.parse(req.params.id), masque));
+    res.status(204).end();
+  });
   s.post('/cartes/:id/perte', async (req, res) => {
     const id = uuid.parse(req.params.id);
     const { motif } = z.object({ motif: z.enum(['PERTE', 'VOL']) }).parse(req.body);

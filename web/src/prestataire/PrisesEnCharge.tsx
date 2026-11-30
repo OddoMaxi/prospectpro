@@ -9,6 +9,7 @@ import { Carte, Champ, Chargement, Message, MessageErreur, Modale, Statut, useAv
 import { useAction, useDonnees } from '../noyau/donnees';
 import type { Solde } from '../pages/sante/Consommation';
 import { useSession } from '../noyau/session';
+import { CarnetPec } from './Carnet';
 import { Dispensations, Prescrire, PrescriptionsEmises, PrescriptionsEnCours, type Dispensation, type Prescrite } from './Prescriptions';
 
 interface Verification {
@@ -288,6 +289,7 @@ export function PageFichePec() {
         </Carte>}
       </div>
     </div>
+    <CarnetPec pecId={p.id} praticien={prescripteur} executant={!prescripteur && !pharmacien} bons={p.bons.map(b => ({ id: b.id, numero: b.numero }))} />
     <PrescriptionsEmises ordonnances={p.ordonnances} bons={p.bons} />
     {enCours && !nonConfirmee && prescripteur && <Prescrire pecId={p.id} apres={m => { avis(m); void f.recharger(); }} />}
     {!prescripteur && <PrescriptionsEnCours key={`${p.id}-${p.dispensations.length}-${p.actes.length}`} pecId={p.id} pharmacien={pharmacien} actif={p.statut === 'OUVERTE' && p.code_assure_verifie} apres={m => { avis(m); void f.recharger(); }} />}

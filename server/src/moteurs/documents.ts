@@ -271,3 +271,13 @@ export async function apercuModele(q: Executant, modeleCode: string, variables: 
   const texte = developper(modele.contenu, { ...mentions, date_document: date.split('-').reverse().join('/'), reference_document: 'APERÇU', ...variables });
   return rendrePdf(texte, { titre: `${modele.libelle} (aperçu)`, auteur: mentions.societe_raison_sociale, piedDePage: mentions.mentions_legales, reference: 'APERÇU – sans valeur', date: new Date() });
 }
+
+/** Document rendu à la demande et jamais conservé (ex. export du carnet de santé par l'assuré, SAN-RG-053). */
+export async function pdfNonConserve(q: Executant, modeleCode: string, variables: Valeurs, reference: string): Promise<Buffer> {
+  const date = aujourdhui();
+  const modele = await modeleEnVigueur(q, modeleCode, date);
+  if (!modele) throw new ErreurMetier('MODELE_ABSENT', `Aucun modèle ${modeleCode} en vigueur au ${date}`, 422);
+  const mentions = await mentionsLegales(q, date);
+  const texte = developper(modele.contenu, { ...mentions, date_document: date.split('-').reverse().join('/'), reference_document: reference, ...variables });
+  return rendrePdf(texte, { titre: modele.libelle, auteur: mentions.societe_raison_sociale, piedDePage: mentions.mentions_legales, reference, date: new Date() });
+}

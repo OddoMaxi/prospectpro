@@ -686,7 +686,7 @@ export async function corbeilleAccords(q: Executant) {
   return (await q.query(
     `SELECT a.id, a.type, a.motif, a.montant_estime, a.statut, a.demande_le, a.pieces, a.donnees, round(extract(epoch FROM now() - a.demande_le) / 3600, 1)::float AS heures,
             p.id AS pec_id, p.numero AS pec, p.type AS type_pec, p.statut AS statut_pec, p.motif_urgence, p.circonstances_accident, p.provisoire_jusqu_au,
-            trim(COALESCE(t.prenoms, '') || ' ' || t.nom) AS assure, c.numero AS carte, tp.nom AS prestataire, u.identifiant AS demande_par
+            trim(COALESCE(t.prenoms, '') || ' ' || t.nom) AS assure, pa.tiers_id, c.numero AS carte, tp.nom AS prestataire, u.identifiant AS demande_par
        FROM accord_prealable a JOIN prise_en_charge p ON p.id = a.prise_en_charge_id JOIN carte_assure c ON c.id = p.carte_assure_id
        JOIN police_assure pa ON pa.id = p.police_assure_id JOIN tiers t ON t.id = pa.tiers_id JOIN prestataire s ON s.id = p.prestataire_id JOIN tiers tp ON tp.id = s.tiers_id
        LEFT JOIN utilisateur u ON u.id = a.demande_par

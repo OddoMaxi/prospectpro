@@ -407,3 +407,9 @@ ol.suivi li { padding-left: 22px; position: relative; color: #6b7280; }
 ol.suivi li::before { content: ''; position: absolute; left: 4px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: #c9d3e5; }
 ol.suivi li.fait { color: inherit; font-weight: 600; }
 ol.suivi li.fait::before { background: var(--vert); }
+.carnet-entree { padding: 8px 0; border-bottom: 1px solid var(--bord); display: grid; gap: 3px; }
+.carnet-entree:last-of-type { border-bottom: 0; }
+.el-onglets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.el-onglets button { border: 1px solid var(--bord); background: #fff; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.el-onglets button.actif { background: var(--titre); color: #fff; }
+.el-acces { padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }

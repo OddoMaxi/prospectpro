@@ -23,6 +23,7 @@ import {
   contesterLigne, deciderContestation, echeancesProches, examinerLigne, facturesDeMaStructure, ficheFacture, ficheFactureDeMaStructure, lignesAExaminer, listerFactures,
   ordonnerPaiementFacture, soumettreFacture,
 } from '../modules/sante/factures.js';
+import { carnetPourCompagnie, deposerResultat, ecrire as ecrireCarnet, lireCarnet } from '../modules/sante/carnet.js';
 import { dispenser, prescrire, prescrireExamens, prescriptionsDeLaPec, retirerDispensation } from '../modules/sante/ordonnances.js';
 import { droit, ecrire } from './socle.js';
 
@@ -290,6 +291,23 @@ export function routesSante(): Router {
     const d = z.object({ motif: z.string().min(3).max(2000) }).parse(req.body);
     res.status(201).json(await ecrire(req, q => contesterLigne(q, req.acteur, uuid.parse(req.params.id), uuid.parse(req.params.ligne), d.motif)));
   });
+  // Carnet de santé (§ 9.10) : accès journalisé, vue selon la profession, accès d'urgence motivé
+  r.post('/portail/prises-en-charge/:id/carnet', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const d = z.object({ urgence: z.string().max(300).optional() }).parse(req.body ?? {});
+    res.json(await ecrire(req, q => lireCarnet(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/portail/prises-en-charge/:id/carnet/entrees', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ type: z.enum(['CONSULTATION', 'DIAGNOSTIC', 'ANTECEDENT', 'ALLERGIE', 'TRAITEMENT', 'NOTE']), texte: z.string().max(4000), code: z.string().max(10).optional(), categorie: z.string().max(40).optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => ecrireCarnet(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/portail/prises-en-charge/:id/resultats', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ bonId: uuid.optional(), examen: z.string().min(2).max(200), texte: z.string().min(2).max(4000) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => deposerResultat(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.get('/portail/diagnostics', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const { recherche } = z.object({ recherche: z.string().max(60).optional() }).parse(req.query);
+    res.json((await getPool().query(`SELECT code, libelle, categorie_sensible FROM diagnostic WHERE supprime_le IS NULL AND ($1::text IS NULL OR code ILIKE $1 || '%' OR libelle ILIKE '%' || $1 || '%') ORDER BY code LIMIT 50`, [recherche ?? null])).rows);
+  });
   r.post('/portail/accords/:id/complement', droit('SOINS', 'CREER'), async (req, res) => {
     const d = z.object({ precisions: z.string().min(3).max(2000), pieces: z.array(uuid).max(20).optional() }).parse(req.body);
     await ecrire(req, q => completerAccord(q, req.acteur, uuid.parse(req.params.id), d));
@@ -319,6 +337,11 @@ export function routesSante(): Router {
     res.status(204).end();
   });
   r.post('/sante/factures/:id/paiement', droit('FACTURE_PRESTATAIRE', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => ordonnerPaiementFacture(q, req.acteur, uuid.parse(req.params.id)))); });
+  // CA-SAN-04 : médecin-conseil seulement ; toute autre tentative est refusée et journalisée
+  r.post('/sante/carnets/:tiersId', async (req, res) => {
+    const { motif } = z.object({ motif: z.string().max(300) }).parse(req.body ?? {});
+    res.json(sansRefus(await ecrire(req, q => carnetPourCompagnie(q, req.acteur, uuid.parse(req.params.tiersId), motif))));
+  });
   r.get('/polices/:id/prises-en-charge', droit('SOUSCRIPTION', 'CONSULTER'), async (req, res) => { res.json(await pecsDeLaPolice(getPool(), uuid.parse(req.params.id))); });
 
   return r;

@@ -38,6 +38,13 @@ const { sms } = await import('../test/outils.js');
 const { Acteur } = await import('../src/noyau/acteur.js');
 
 await ouvrir();
+// Carnet de santé chiffré avec la clé du serveur de développement (sinon illisible par l'API)
+{
+  const { configurerCarnet } = await import('../src/modules/sante/carnet.js');
+  const { GardienLocal, MoteurChiffrement } = await import('../src/moteurs/chiffrement.js');
+  if (!process.env.CLE_MAITRESSE_LOCALE) throw new Error('CLE_MAITRESSE_LOCALE absente du .env');
+  configurerCarnet(new MoteurChiffrement(new GardienLocal(Buffer.from(process.env.CLE_MAITRESSE_LOCALE, 'hex'))));
+}
 console.log('Base vidée et réinstallée…');
 const c = await preparer();
 // Profil privilégié de l'agent général : attribution validée par la Direction générale
@@ -262,6 +269,12 @@ console.log('Prises en charge et facturation : une clôturée avec ordonnance et
   const p1 = await ouvrirAvecCode(k1);
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p1.id, { acteCode: 'C01' }));
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, p1.id, { acteCode: 'B02', montant: 45_000 }));
+  // Carnet : codification CIM-10 (extrait), diagnostic et allergie inscrits par le médecin
+  await getPool().query(`INSERT INTO diagnostic (code, libelle, categorie_sensible) VALUES ('B54', 'Paludisme, sans précision', false), ('J03.9', 'Amygdalite aiguë, sans précision', false),
+    ('I10', 'Hypertension essentielle (primitive)', false), ('E11.9', 'Diabète de type 2, sans complication', false), ('B24', 'Maladie due au VIH, sans précision', true), ('F32.9', 'Épisode dépressif, sans précision', true)`);
+  const carnet = await import('../src/modules/sante/carnet.js');
+  await transaction(dr.utilisateurId, q => carnet.ecrire(q, dr, p1.id, { type: 'DIAGNOSTIC', code: 'B54', texte: 'Fièvre à 39 °C depuis 48 heures, goutte épaisse positive' }));
+  await transaction(dr.utilisateurId, q => carnet.ecrire(q, dr, p1.id, { type: 'ALLERGIE', texte: 'Allergie à la pénicilline (urticaire)' }));
   const ord = await import('../src/modules/sante/ordonnances.js');
   await transaction(dr.utilisateurId, q => ord.prescrire(q, dr, p1.id, { lignes: [{ medicamentCode: 'ARTE80', posologie: '4 comprimés matin et soir pendant 3 jours', quantite: 1 },
     { medicamentCode: 'PARA500', posologie: '1 comprimé toutes les 6 heures si fièvre', quantite: 2 }] }));

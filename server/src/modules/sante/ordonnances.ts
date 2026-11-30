@@ -25,6 +25,7 @@ import { destinataire, lireCarte } from './cartes.js';
 import { evaluerDroits, liberer, reserver, type Reservation } from './droits.js';
 import { demanderAccord, informerRefus, pecDecomptee, pecDeLaStructure, type Pec, type Professionnel } from './prisesEnCharge.js';
 import { tarifEnVigueur } from './prestataires.js';
+import { ajouterEntree } from './carnet.js';
 
 const PRESCRIPTEURS = ['MEDECIN', 'CHIRURGIEN_DENTISTE', 'SAGE_FEMME'];
 const fr = (d: string) => d.slice(0, 10).split('-').reverse().join('/');
@@ -88,6 +89,9 @@ export async function prescrire(q: Executant, acteur: Acteur, pecId: string, d: 
     `INSERT INTO ordonnance (id, numero, prise_en_charge_id, police_assure_id, prescripteur_id, emise_le, valide_jusqu_au, signature_preuve_id, statut, longue_duree, document_id, duree_traitement_jours)
      VALUES ($1,$2,$3,$4,$5,now(),$6,$7,'EMISE',$8,$9,$10)`, [id, numero, pecId, pec.police_assure_id, acteur.utilisateurId, validite, preuve, long, doc.id, d.dureeTraitementJours ?? null]);
   for (const m of meds) await q.query('INSERT INTO ligne_ordonnance (ordonnance_id, medicament_id, posologie, quantite_prescrite, quantite_servie) VALUES ($1,$2,$3,$4,0)', [id, m.id, m.posologie.trim(), m.quantite]);
+  // SAN-RG-050 : l'ordonnance entre au carnet (vue du pharmacien)
+  await ajouterEntree(q, { tiersId: c.tiers_id, type: 'ORDONNANCE', pecId, auteurId: acteur.utilisateurId!, prestataireId: pro.prestataireId, ordonnanceId: id,
+    contenu: { numero, validite, duree: d.dureeTraitementJours ?? null, lignes: meds.map(m => ({ medicament: m.denomination, posologie: m.posologie, quantite: m.quantite })) } });
   let accordId: string | null = null;
   if (long) {
     accordId = (await demanderAccord(q, acteur, pecId, { type: 'TRAITEMENT_LONG', motif: `Ordonnance ${numero} : traitement de ${d.dureeTraitementJours} jours`, donnees: { ordonnanceId: id } })).id;
@@ -118,6 +122,8 @@ export async function prescrireExamens(q: Executant, acteur: Acteur, pecId: stri
   await q.query(
     `INSERT INTO bon_examen (id, numero, prise_en_charge_id, police_assure_id, prescripteur_id, actes, valide_jusqu_au, statut, type, document_id, signature_preuve_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,'EMISE',$8,$9,$10)`, [id, numero, pecId, pec.police_assure_id, acteur.utilisateurId, JSON.stringify(actes.map(a => ({ acteCode: a.code, libelle: a.libelle }))), validite, d.type, doc.id, preuve]);
+  await ajouterEntree(q, { tiersId: c.tiers_id, type: 'BON_EXAMEN', pecId, auteurId: acteur.utilisateurId!, prestataireId: pro.prestataireId, bonId: id,
+    contenu: { numero, validite, nature: d.type, examens: actes.map(a => `${a.code} ${a.libelle}`), texte: actes.map(a => a.libelle).join(', ') } });
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'bon_examen', objetId: id, apres: { numero, pec: pec.numero, actes: codes } });
   await informerAssure(q, pec, { document: d.type === 'ANALYSE' ? 'Bon d\'analyses' : 'Bon d\'examens', numero, validite, lieu: d.type === 'ANALYSE' ? 'laboratoire' : 'centre' });
   return { id, numero, validite, documentId: doc.id };
