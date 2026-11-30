@@ -22,6 +22,7 @@ import { etablirFactures } from './modules/commercial/factures.js';
 import { expirerUrgences } from './modules/sante/prisesEnCharge.js';
 import { expirerPrescriptions } from './modules/sante/ordonnances.js';
 import { etablirFacturesMensuelles } from './modules/sante/factures.js';
+import { envoyerRappelsRdv } from './modules/sante/teleconsultation.js';
 
 export interface Traitement { nom: string; cron: string; libelle: string; executer: () => Promise<unknown> }
 
@@ -58,6 +59,7 @@ export const TRAITEMENTS: Traitement[] = [
     const d = new Date(); d.setUTCDate(0);
     return etablirFacturesMensuelles(q, systeme, d.toISOString().slice(0, 7));
   }),
+  quotidien('rappels-teleconsultation', 'Rappels des rendez-vous de téléconsultation la veille (SAN-RG-072)', '0 * * * *', q => envoyerRappelsRdv(q)),
   quotidien('prescriptions-expirees', 'Ordonnances et bons d\'examens non servis à l\'échéance de leur validité (SAN-RG-023)', '15 0 * * *', q => expirerPrescriptions(q)),
   quotidien('urgences-provisoires', 'Prises en charge d\'urgence non confirmées dans le délai : actes non urgents rejetés (SAN-RG-090)', '*/15 * * * *', q => expirerUrgences(q, systeme)),
   quotidien('reclamations-escalade', 'Escalade des réclamations sans réponse à l\'échéance (§ 8.10)', '0 7 * * *', q => escaladerReclamations(q, systeme)),

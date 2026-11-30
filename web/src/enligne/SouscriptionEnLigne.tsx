@@ -123,6 +123,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {!!espace?.polices.length && <MesCartes />}
     {!!espace?.polices.length && <MaConsommation />}
     {!!espace?.polices.length && <MesOrdonnances />}
+    {!!espace?.polices.length && <Teleconsultation />}
     {!!espace?.polices.length && <MonCarnet />}
     {!!espace?.polices.length && <section className="el-carte"><h2>Mes contrats</h2>{espace.polices.map(p => <div key={p.id} className="el-ligne"><b className="code">{p.numero}</b><span>{p.produit}</span><span className="doux">échéance {date(p.echeance)}</span></div>)}</section>}
     <section className="el-carte"><h2>Formule</h2>
@@ -354,6 +355,45 @@ function MonCarnet() {
         {x.acces_urgence ? ` · accès d'urgence : ${x.motif}` : ''}{x.refuse ? ' · refusé' : ''}</li>)}</ul>}
       <p className="doux">Seuls les professionnels agréés qui vous prennent en charge, avec votre code, et le médecin-conseil accèdent à votre carnet. Un élément sensible masqué reste visible de son auteur et peut être consulté en urgence ; vous en êtes alors averti.</p>
     </>}
+  </section>;
+}
+
+/** § 9.12 : réservation d'une téléconsultation (droits vérifiés), mes rendez-vous, annulation jusqu'à 2 heures avant. */
+function Teleconsultation() {
+  const session = lire();
+  const j = session?.jeton;
+  const [creneaux, setCreneaux] = useState<{ id: string; debut: string; duree_minutes: number; medecin: string; specialite: string | null; structure: string }[]>([]);
+  const [avertissement, setAvertissement] = useState('');
+  const [rdv, setRdv] = useState<{ id: string; numero: string; statut: string; debut: string; medecin: string; structure: string; reference_paiement_tm: string | null; montant_tm: number; remboursement_tm: string | null; assure: string }[]>([]);
+  const [cartes, setCartes] = useState<CarteNumerique[]>([]);
+  const [choix, setChoix] = useState<{ creneauId: string; carteId: string; motif: string } | null>(null);
+  const [message, setMessage] = useState<{ type: 'ok' | 'erreur'; texte: string } | null>(null);
+  const charger = useCallback(() => {
+    void api<{ creneaux: typeof creneaux; avertissement: string }>('GET', '/public/en-ligne/teleconsultation/creneaux', undefined, j).then(r => { setCreneaux(r.creneaux); setAvertissement(r.avertissement); }).catch(() => undefined);
+    void api<typeof rdv>('GET', '/public/en-ligne/teleconsultation/rendez-vous', undefined, j).then(setRdv).catch(() => undefined);
+    void api<CarteNumerique[]>('GET', '/public/en-ligne/cartes', undefined, j).then(setCartes).catch(() => undefined);
+  }, [j]);
+  useEffect(() => { charger(); }, [charger]);
+  const reserver = () => choix && void api<{ numero: string; ticketModerateur: number; referencePaiement: string | null }>('POST', '/public/en-ligne/teleconsultation/rendez-vous', choix, j)
+    .then(r => { setMessage({ type: 'ok', texte: `Rendez-vous ${r.numero} confirmé.${r.referencePaiement ? ` Ticket modérateur : ${montant(r.ticketModerateur)} GNF à payer à la structure, référence ${r.referencePaiement}.` : ''}` }); setChoix(null); charger(); })
+    .catch(e => setMessage({ type: 'erreur', texte: (e as Error).message }));
+  const annuler = (id: string) => { const motif = window.prompt('Motif de l\'annulation'); if (!motif || motif.trim().length < 3) return;
+    void api('POST', `/public/en-ligne/teleconsultation/rendez-vous/${id}/annulation`, { motif }, j).then(() => { setMessage({ type: 'ok', texte: 'Rendez-vous annulé.' }); charger(); }).catch(e => setMessage({ type: 'erreur', texte: (e as Error).message })); };
+  const fr = (d: string) => new Date(d).toLocaleString('fr-FR', { timeZone: 'Africa/Conakry', dateStyle: 'medium', timeStyle: 'short' });
+  return <section className="el-carte"><h2>Téléconsultation</h2>
+    <div className="message attention">{avertissement}</div>
+    {message && <div className={`message ${message.type === 'ok' ? 'succes' : 'erreur'}`}>{message.texte}</div>}
+    {!!rdv.length && <><h3>Mes rendez-vous</h3><ul className="el-acces">{rdv.map(x => <li key={x.id}><b>{x.numero}</b> · {fr(x.debut)} · {x.medecin}, {x.structure} · {x.assure} · {x.statut === 'CONFIRME' ? 'confirmé' : x.statut === 'ANNULE' ? 'annulé' : x.statut === 'REALISE' ? 'réalisé' : x.statut.toLowerCase()}
+      {x.reference_paiement_tm && x.statut === 'CONFIRME' ? ` · ticket ${montant(x.montant_tm)} GNF, réf. ${x.reference_paiement_tm}` : ''}{x.remboursement_tm === 'A_REMBOURSER' ? ' · ticket à rembourser par la structure' : x.remboursement_tm === 'REMBOURSE' ? ' · ticket remboursé' : ''}
+      {x.statut === 'CONFIRME' && <> <button className="lien" onClick={() => annuler(x.id)}>Annuler</button></>}</li>)}</ul></>}
+    <h3>Prendre rendez-vous</h3>
+    {!creneaux.length ? <p className="doux">Aucun créneau disponible pour le moment.</p> : <ul className="el-acces">{creneaux.slice(0, 30).map(cr => <li key={cr.id}>{fr(cr.debut)} ({cr.duree_minutes} min) · {cr.medecin}{cr.specialite ? `, ${cr.specialite}` : ''} · {cr.structure}{' '}
+      <button className="lien" onClick={() => setChoix({ creneauId: cr.id, carteId: cartes.find(k => k.valide)?.id ?? cartes[0]?.id ?? '', motif: '' })}>Réserver</button></li>)}</ul>}
+    {choix && <div className="el-prescription">
+      <div className="champ"><label>Pour</label><select value={choix.carteId} onChange={e => setChoix({ ...choix, carteId: e.target.value })}>{cartes.map(k => <option key={k.id} value={k.id}>{k.assure} ({k.numero})</option>)}</select></div>
+      <div className="champ"><label>Motif (facultatif)</label><input value={choix.motif} onChange={e => setChoix({ ...choix, motif: e.target.value })} /></div>
+      <div className="el-actions"><button className="bouton" disabled={!choix.carteId} onClick={reserver}>Confirmer le rendez-vous</button><button className="bouton secondaire" onClick={() => setChoix(null)}>Annuler</button></div>
+    </div>}
   </section>;
 }
 

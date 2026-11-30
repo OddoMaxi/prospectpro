@@ -130,7 +130,7 @@ export async function demanderCode(q: Executant, acteur: Acteur, carteId: string
 }
 
 /** Vérifie le code de la carte pour la structure du professionnel ; un code faux est compté (Refus). */
-async function verifierCode(q: Executant, pro: Professionnel, carteId: string, code: string): Promise<Refus | null> {
+export async function verifierCode(q: Executant, pro: Professionnel, carteId: string, code: string): Promise<Refus | null> {
   const c = (await q.query<{ id: string; empreinte_code: string; tentatives: number }>(
     `SELECT k.id, k.empreinte_code, k.tentatives FROM code_usage_unique k JOIN exercice_professionnel e ON e.utilisateur_id = k.utilisateur_id
       WHERE k.objet = $1 AND k.objet_id = $2 AND e.prestataire_id = $3 AND k.utilise_le IS NULL AND k.expire_le > now() ORDER BY k.cree_le DESC LIMIT 1 FOR UPDATE OF k`,
@@ -142,8 +142,8 @@ async function verifierCode(q: Executant, pro: Professionnel, carteId: string, c
   return ok ? null : new Refus(new ErreurMetier('CODE_INCORRECT', `Code incorrect (${2 - c.tentatives} essai(s) restant(s))`, 401));
 }
 
-async function creerPec(q: Executant, acteur: Acteur, pro: Professionnel, carteId: string, d: {
-  type: 'STANDARD' | 'URGENCE' | 'HOSPITALISATION'; codeVerifie: boolean; statut: 'OUVERTE' | 'PROVISOIRE'; motifUrgence?: string; photoComparee?: boolean;
+export async function creerPec(q: Executant, acteur: Acteur, pro: Professionnel, carteId: string, d: {
+  type: 'STANDARD' | 'URGENCE' | 'HOSPITALISATION' | 'TELECONSULTATION'; codeVerifie: boolean; statut: 'OUVERTE' | 'PROVISOIRE'; motifUrgence?: string; photoComparee?: boolean;
   accident?: { circonstances: string; sinistreId?: string }; accesJusquAu?: string;
 }) {
   const c = await lireCarte(q, carteId);

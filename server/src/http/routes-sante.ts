@@ -24,6 +24,9 @@ import {
   ordonnerPaiementFacture, soumettreFacture,
 } from '../modules/sante/factures.js';
 import { carnetPourCompagnie, deposerResultat, ecrire as ecrireCarnet, lireCarnet } from '../modules/sante/carnet.js';
+import {
+  annulerRdv, cloturerTeleconsultation, demarrer as demarrerTeleconsultation, lancerAppel, marquerRembourse, monAgenda, publierCreneaux, rendreIndisponible, terminerAppel,
+} from '../modules/sante/teleconsultation.js';
 import { dispenser, prescrire, prescrireExamens, prescriptionsDeLaPec, retirerDispensation } from '../modules/sante/ordonnances.js';
 import { droit, ecrire } from './socle.js';
 
@@ -307,6 +310,39 @@ export function routesSante(): Router {
   r.get('/portail/diagnostics', droit('SOINS', 'CONSULTER'), async (req, res) => {
     const { recherche } = z.object({ recherche: z.string().max(60).optional() }).parse(req.query);
     res.json((await getPool().query(`SELECT code, libelle, categorie_sensible FROM diagnostic WHERE supprime_le IS NULL AND ($1::text IS NULL OR code ILIKE $1 || '%' OR libelle ILIKE '%' || $1 || '%') ORDER BY code LIMIT 50`, [recherche ?? null])).rows);
+  });
+  // Téléconsultation (§ 9.12) : agenda du médecin, consultation, appel, clôture
+  r.get('/portail/agenda', droit('SOINS', 'CONSULTER'), async (req, res) => {
+    const { depuis } = z.object({ depuis: date.optional() }).parse(req.query);
+    res.json(await monAgenda(getPool(), req.acteur, depuis));
+  });
+  r.post('/portail/agenda/creneaux', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ debut: z.string().datetime({ offset: true }), fin: z.string().datetime({ offset: true }), dureeMinutes: z.number().int() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => publierCreneaux(q, req.acteur, d)));
+  });
+  r.post('/portail/agenda/creneaux/:id/indisponibilite', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = motif.parse(req.body);
+    await ecrire(req, q => rendreIndisponible(q, req.acteur, uuid.parse(req.params.id), d.motif));
+    res.status(204).end();
+  });
+  r.post('/portail/rendez-vous/:id/demarrage', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ code, photoComparee: z.boolean(), consentement: z.boolean() }).parse(req.body);
+    res.json(sansRefus(await ecrire(req, q => demarrerTeleconsultation(q, req.acteur, uuid.parse(req.params.id), d))));
+  });
+  r.post('/portail/rendez-vous/:id/appel', droit('SOINS', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => lancerAppel(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/portail/rendez-vous/:id/appel/fin', droit('SOINS', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => terminerAppel(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/portail/rendez-vous/:id/cloture', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = z.object({ code: code.optional(), orientation: z.string().max(300).optional() }).parse(req.body);
+    res.json(sansRefus(await ecrire(req, q => cloturerTeleconsultation(q, req.acteur, uuid.parse(req.params.id), d))));
+  });
+  r.post('/portail/rendez-vous/:id/annulation', droit('SOINS', 'CREER'), async (req, res) => {
+    const d = motif.parse(req.body);
+    await ecrire(req, q => annulerRdv(q, req.acteur, uuid.parse(req.params.id), { motif: d.motif, parLeMedecin: true }));
+    res.status(204).end();
+  });
+  r.post('/portail/rendez-vous/:id/remboursement-tm', droit('SOINS', 'CREER'), async (req, res) => {
+    await ecrire(req, q => marquerRembourse(q, req.acteur, uuid.parse(req.params.id)));
+    res.status(204).end();
   });
   r.post('/portail/accords/:id/complement', droit('SOINS', 'CREER'), async (req, res) => {
     const d = z.object({ precisions: z.string().min(3).max(2000), pieces: z.array(uuid).max(20).optional() }).parse(req.body);

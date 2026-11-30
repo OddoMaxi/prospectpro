@@ -12,6 +12,7 @@ import { useSession } from '../noyau/session';
 import { CompteStatut, JournalStructure, PROFESSIONS } from '../pages/sante/Prestataires';
 import { PageFichePec, PagePrisesEnCharge, PageVerification } from './PrisesEnCharge';
 import { PageFactureMensuelle, PageMesFactures } from './Factures';
+import { PageAgenda } from './Teleconsultation';
 
 interface Structure {
   id: string; code: string; nom: string; type: string; typeLibelle: string; professions: string[];
@@ -28,7 +29,7 @@ export function PortailPrestataire() {
     <div className="pp-app">
       <header className="pp-entete">
         <div><b>Portail des prestataires</b><small>Prospect Pro</small></div>
-        <nav>{soins && <><NavLink to="/prestataire/verification">Prise en charge</NavLink><NavLink to="/prestataire/prises-en-charge">En cours</NavLink></>}
+        <nav>{soins && <><NavLink to="/prestataire/verification">Prise en charge</NavLink><NavLink to="/prestataire/prises-en-charge">En cours</NavLink>{moi.profils.some(p => p.code === 'MEDECIN_PRESCRIPTEUR') && <NavLink to="/prestataire/teleconsultation">Téléconsultation</NavLink>}</>}
           {admin && <><NavLink to="/prestataire/factures">Mes factures</NavLink><NavLink to="/prestataire" end>Professionnels</NavLink><NavLink to="/prestataire/journal">Journal</NavLink></>}</nav>
         <div className="pp-moi"><span>{moi.prenoms} {moi.nom}</span><button className="lien" onClick={() => void fermer().then(() => aller('/connexion'))}>Se déconnecter</button></div>
       </header>
@@ -41,6 +42,7 @@ export function PortailPrestataire() {
           {soins && <Route path="verification" element={<PageVerification />} />}
           {soins && <Route path="prises-en-charge" element={<PagePrisesEnCharge />} />}
           {soins && <Route path="prises-en-charge/:id" element={<PageFichePec />} />}
+          {soins && <Route path="teleconsultation" element={<PageAgenda />} />}
           <Route path="*" element={<Navigate to="/prestataire" replace />} />
         </Routes> : <Message>Votre compte ne donne accès à aucun écran du portail.</Message>}
       </main>

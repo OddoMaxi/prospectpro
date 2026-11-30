@@ -16,6 +16,7 @@ export type Gravite = 'FAIBLE' | 'MOYENNE' | 'FORTE';
 export const TYPES_ALERTE: Record<string, string> = {
   CONCENTRATION_CODE_PRESCRIPTEUR: 'Concentration anormale de souscriptions sur un code prescripteur',
   ACCIDENTS_REPETES: 'Qualifications « accident » rapprochées pour un même assuré (SAN-RG-092)',
+  TELECONSULTATION_NON_FACTURABLE: 'Téléconsultation sans journal d\'appel ou sans confirmation de l\'assuré (SAN-RG-074)',
   ACCES_URGENCE_CARNET: 'Accès d\'urgence au carnet de santé (SAN-RG-051)',
   CONSULTATIONS_RAPPROCHEES: 'Consultations de même spécialité rapprochées dans des structures différentes (SAN-RG-024)',
 };

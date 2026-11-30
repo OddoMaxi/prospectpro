@@ -247,7 +247,7 @@ console.log('Cartes : une carte physique demandée, une imprimée à remettre…
   await transaction(c.gest.utilisateurId, q => cartes.imprimerCarte(q, c.gest, b));
 }
 
-console.log('Prises en charge et facturation : une clôturée avec ordonnance et bon d\'analyses, sa facture mensuelle, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
+console.log('Prises en charge et facturation : une clôturée avec ordonnance et bon d\'analyses, sa facture mensuelle, une téléconsultation réservée, un accident à qualifier et une urgence à confirmer par le médecin-conseil…');
 {
   const pec = await import('../src/modules/sante/prisesEnCharge.js');
   const { Refus } = await import('../src/modules/auth/service.js');
@@ -285,6 +285,22 @@ console.log('Prises en charge et facturation : une clôturée avec ordonnance et
   const k3 = await carte(polices[2]!.policeId);
   const u = await transaction(dr.utilisateurId, q => pec.ouvrirUrgence(q, dr, { carteId: k3.id, motif: 'Assuré inconscient admis aux urgences', photoComparee: true }));
   await transaction(dr.utilisateurId, q => pec.ajouterActe(q, dr, u.id, { acteCode: 'C01', urgent: true }));
+  // Téléconsultation : la clinique a l'option, dr.camara est habilitée, créneaux demain, un rendez-vous pris en ligne
+  const tele = await import('../src/modules/sante/teleconsultation.js');
+  const pres = await import('../src/modules/sante/prestataires.js');
+  const gestS = new Acteur((await getPool().query(`SELECT id FROM utilisateur WHERE identifiant = 'gest.sante'`)).rows[0].id);
+  const ex = (await getPool().query(`SELECT professionnel_id, prestataire_id FROM exercice_professionnel WHERE utilisateur_id = $1`, [dr.utilisateurId])).rows[0];
+  await transaction(gestS.utilisateurId, q => pres.definirOption(q, gestS, ex.prestataire_id, { option: 'TELECONSULTATION', actif: true }));
+  await transaction(gestS.utilisateurId, q => pres.habiliterTeleconsultation(q, gestS, ex.professionnel_id, true));
+  await transaction(gestS.utilisateurId, q => pres.ajouterTarif(q, gestS, ex.prestataire_id, { acteCode: 'T01', tarif: 75_000, dateEffet: '2020-01-01' }));
+  // Garantie téléconsultation ajoutée à la formule du jeu d'essai (le produit de test n'en a pas)
+  await getPool().query(`INSERT INTO garantie SELECT (jsonb_populate_record(NULL::garantie, to_jsonb(g) || jsonb_build_object('id', gen_random_uuid(), 'code', 'TELE',
+    'libelle', 'Téléconsultation', 'type', 'TELECONSULTATION', 'carence_jours', 0, 'plafond', 500000, 'nombre_actes', 6, 'familles_actes', NULL))).* FROM garantie g WHERE g.formule_id = $1 AND g.type = 'FRAIS_SOINS' LIMIT 1`, [c.formuleId]);
+  const demain = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  await transaction(dr.utilisateurId, q => tele.publierCreneaux(q, dr, { debut: `${demain}T09:00:00Z`, fin: `${demain}T12:00:00Z`, dureeMinutes: 20 }));
+  const cr = (await tele.creneauxDisponibles(getPool()))[1]!;
+  const kKeita = (await getPool().query(`SELECT c.id, p.souscripteur_id FROM carte_assure c JOIN police_assure pa ON pa.id = c.police_assure_id JOIN police p ON p.id = pa.police_id WHERE p.id = $1 AND c.statut = 'ACTIVE' LIMIT 1`, [polices[1]!.policeId])).rows[0];
+  await transaction(null, q => tele.reserverRdv(q, new Acteur(null), { creneauId: cr.id, carteId: kKeita.id, motif: 'Toux depuis une semaine', clientTiersId: kKeita.souscripteur_id }));
   // Facture mensuelle de la clinique (préparée le 1er du mois ; ici pour le mois en cours)
   const fac = await import('../src/modules/sante/factures.js');
   await transaction(null, q => fac.etablirFacturesMensuelles(q, new Acteur(null), aujourdhui().slice(0, 7)));

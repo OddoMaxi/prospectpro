@@ -7,6 +7,7 @@
  *   et en recette, un paiement simulé remplace l'interface de l'opérateur.
  */
 import { prescriptionsDuClient } from '../modules/sante/ordonnances.js';
+import { annulerRdv, creneauxDisponibles, rdvDuClient, reserverRdv, AVERTISSEMENT } from '../modules/sante/teleconsultation.js';
 import { carnetDuClient, carnetsGeres, exporterCarnet, masquer } from '../modules/sante/carnet.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
@@ -152,6 +153,23 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
   });
   // § 9.7 étape 5 : ordonnances et bons transmis à l'espace assuré
   s.get('/prescriptions', async (req, res) => { res.json(await prescriptionsDuClient(getPool(), req.clientEnLigne!)); });
+  // § 9.12 : téléconsultation — créneaux, réservation (droits vérifiés), annulation, mes rendez-vous
+  s.get('/teleconsultation/creneaux', async (req, res) => {
+    const f = z.object({ specialite: z.string().max(60).optional(), jour: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.query);
+    res.json({ creneaux: await creneauxDisponibles(getPool(), f), avertissement: AVERTISSEMENT });
+  });
+  s.get('/teleconsultation/rendez-vous', async (req, res) => { res.json(await rdvDuClient(getPool(), req.clientEnLigne!)); });
+  s.post('/teleconsultation/rendez-vous', async (req, res) => {
+    const d = z.object({ creneauId: uuid, carteId: uuid, motif: z.string().max(300).optional() }).parse(req.body);
+    const r = await ecrire(req, async q => { await exigerCarteDuClient(q, req.clientEnLigne!, d.carteId); return reserverRdv(q, req.acteur, { ...d, clientTiersId: req.clientEnLigne! }); });
+    if (r instanceof Refus) throw r.erreur;
+    res.status(201).json(r);
+  });
+  s.post('/teleconsultation/rendez-vous/:id/annulation', async (req, res) => {
+    const d = z.object({ motif: z.string().min(3).max(300) }).parse(req.body);
+    await ecrire(req, q => annulerRdv(q, req.acteur, uuid.parse(req.params.id), { motif: d.motif, clientTiersId: req.clientEnLigne! }));
+    res.status(204).end();
+  });
   // § 9.10 : carnet de santé de l'assuré (et des mineurs dont il est le représentant), accès, masquage, export
   s.get('/carnets', async (req, res) => { res.json(await carnetsGeres(getPool(), req.clientEnLigne!)); });
   s.get('/carnets/:tiers', async (req, res) => { res.json(await carnetDuClient(getPool(), req.clientEnLigne!, uuid.parse(req.params.tiers))); });

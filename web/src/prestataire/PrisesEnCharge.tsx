@@ -48,7 +48,7 @@ const TYPES_PEC: Record<string, string> = { STANDARD: 'Consultation / soins', UR
 export const StatutDe = ({ table, v }: { table: Record<string, [string, string]>; v: string }) => <Statut couleur={table[v]?.[1]}>{table[v]?.[0] ?? v}</Statut>;
 
 /** SAN-RG-018 : la photo vient du serveur, pas de la carte. */
-function Photo({ carteId }: { carteId: string }) {
+export function Photo({ carteId }: { carteId: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let u: string | null = null;
