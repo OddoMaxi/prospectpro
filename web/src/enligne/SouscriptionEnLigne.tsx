@@ -128,6 +128,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {espace && <MonEntreprise />}
     {espace && <MesAdhesions />}
     {espace && <MesSinistres />}
+    {espace && <MesIndemnites />}
     {!!espace?.polices.length && <CodeSecours />}
     {!!espace?.polices.length && <Teleconsultation />}
     {!!espace?.polices.length && <MonCarnet />}
@@ -549,6 +550,39 @@ function MesSinistres() {
         <p>Code envoyé au {attente.envoyeA}. En le saisissant, vous certifiez l'exactitude de votre déclaration.</p>
         <div className="champ"><label>Code</label><input inputMode="numeric" maxLength={6} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} /></div>
         <div className="el-actions"><button className="bouton" disabled={code.length !== 6} onClick={confirmer}>Confirmer la déclaration</button></div></>}
+    </div>}
+  </section>;
+}
+
+/** § 10.5 : parts d'indemnité du bénéficiaire (ou de son représentant légal) : offre, acceptation par code, paiement. */
+function MesIndemnites() {
+  const j = lire()?.jeton;
+  type Part = { id: string; numero: string; beneficiaire: string; montant: string; accepte_le: string | null; bloque_attente_tutelle: boolean; en_representation: boolean; ordre_statut: string | null; execute_le: string | null };
+  const [l, setL] = useState<Part[]>([]);
+  const [code, setCode] = useState<{ id: string; envoyeA: string } | null>(null);
+  const [saisie, setSaisie] = useState('');
+  const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  const charger = useCallback(() => void api<Part[]>('GET', '/public/en-ligne/indemnites', undefined, j).then(setL).catch(() => setL([])), [j]);
+  useEffect(() => { charger(); }, [charger]);
+  if (!l.length) return null;
+  const erreur = (e: unknown) => setMessage({ ok: false, texte: (e as Error).message });
+  const offre = async (id: string) => {
+    const r = await fetch(`/api/public/en-ligne/indemnites/${id}/offre`, { headers: { Authorization: `Bearer ${j}` } });
+    if (r.ok) window.open(URL.createObjectURL(await r.blob()), '_blank');
+  };
+  return <section className="el-carte"><h2>Mes indemnités</h2>
+    {message && <div className={`message ${message.ok ? 'succes' : 'erreur'}`}>{message.texte}</div>}
+    {l.map(p => <div key={p.id} className="el-prescription">
+      Dossier <b className="code">{p.numero}</b> – {p.en_representation ? `part de ${p.beneficiaire} (vous êtes son représentant légal)` : 'votre part'} : <b>{montant(p.montant)} GNF</b>
+      <div>{p.ordre_statut === 'EXECUTE' ? `Payée le ${date(p.execute_le)}.` : p.accepte_le ? 'Acceptée : paiement en cours.' : p.bloque_attente_tutelle ? 'En attente de la désignation du tuteur.' : 'Offre à accepter.'}</div>
+      <div className="el-actions"><button className="lien" onClick={() => void offre(p.id)}>Lire l'offre</button>
+        {!p.accepte_le && !p.bloque_attente_tutelle && <button className="lien" onClick={() => void api<{ envoyeA: string }>('POST', `/public/en-ligne/indemnites/${p.id}/code`, undefined, j).then(r => setCode({ id: p.id, envoyeA: r.envoyeA })).catch(erreur)}>Accepter l'offre</button>}</div>
+    </div>)}
+    {code && <div className="el-prescription">
+      <p>Code envoyé au {code.envoyeA}. En le saisissant, vous acceptez la proposition d'indemnité.</p>
+      <div className="champ"><label>Code</label><input inputMode="numeric" maxLength={6} value={saisie} onChange={e => setSaisie(e.target.value.replace(/\D/g, ''))} /></div>
+      <div className="el-actions"><button className="bouton" disabled={saisie.length !== 6} onClick={() => void api('POST', `/public/en-ligne/indemnites/${code.id}/acceptation`, { code: saisie }, j)
+        .then(() => { setCode(null); setSaisie(''); setMessage({ ok: true, texte: 'Offre acceptée : le paiement interviendra au plus tard 30 jours après l\'acceptation.' }); charger(); }).catch(erreur)}>Confirmer</button></div>
     </div>}
   </section>;
 }

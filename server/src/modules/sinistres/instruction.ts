@@ -27,7 +27,7 @@ import { GARANTIES_DU_TYPE, joursOuvrables, LIBELLES_TYPE, type TypeSinistre } f
 
 const gnf = (n: number) => `${n.toLocaleString('fr-FR').replace(/\s/g, ' ')} GNF`;
 const fr = (d: string) => d.slice(0, 10).split('-').reverse().join('/');
-const OUVERTS = ['DECLARE', 'INCOMPLET', 'EN_INSTRUCTION'];
+const OUVERTS = ['DECLARE', 'INCOMPLET', 'EN_INSTRUCTION', 'ROUVERT'];
 
 // ---------------------------------------------------------------- ouverture (SIN-RG-020, 021)
 
@@ -224,7 +224,9 @@ export async function proposerDecision(q: Executant, acteur: Acteur, sinistreId:
     exiger(s.dossier_complet_le, 'DOSSIER_INCOMPLET', 'Dossier incomplet : la décision attend les pièces exigées');
     const g = await q.query<{ montant_calcule: string | null }>('SELECT montant_calcule FROM sinistre_garantie WHERE sinistre_id = $1 AND supprime_le IS NULL', [sinistreId]);
     exiger(g.rowCount && g.rows.every(x => x.montant_calcule !== null), 'CALCUL_INCOMPLET', 'Calculez chaque garantie mise en jeu');
-    montant = g.rows.reduce((t, x) => t + Number(x.montant_calcule), 0);
+    // Après une réouverture, seule la part non encore accordée est décidée
+    const accorde = Number((await q.query<{ n: string }>(`SELECT COALESCE(sum(montant_total), 0) AS n FROM decision_sinistre WHERE sinistre_id = $1 AND decision = 'ACCEPTE'`, [sinistreId])).rows[0]!.n);
+    montant = g.rows.reduce((t, x) => t + Number(x.montant_calcule), 0) - accorde;
     exiger(montant > 0, 'MONTANT_NUL', 'Indemnité nulle : proposez un rejet motivé');
   } else {
     exiger(d.clause?.trim(), 'CLAUSE_REQUISE', 'Clause du contrat invoquée obligatoire');

@@ -13,6 +13,7 @@
  *   de trésorerie ; une seule déclaration par taxe et par période.
  */
 import { prestationsAProvisionner } from '../sante/factures.js';
+import { dossiersAProvisionner } from '../sinistres/reglement.js';
 import type { Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
 import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
@@ -76,12 +77,14 @@ export async function cloturerPeriode(q: Executant, acteur: Acteur, mois: string
   const total = lignes.reduce((s, x) => s + x.ppna, 0);
   // SAN-RG-045 : prestations santé validées dont la dette n'est pas encore constatée (provision pour sinistres à payer)
   const sap = await prestationsAProvisionner(q, fin);
-  const psap = sap.reduce((s, x) => s + Number(x.montant), 0);
+  // SIN-RG-021 : provision de chaque dossier de sinistre à la date d'arrêté
+  const dossiers = await dossiersAProvisionner(q, fin);
+  const psap = sap.reduce((s, x) => s + Number(x.montant), 0) + dossiers.reduce((s, x) => s + Number(x.montant), 0);
   let ecritureId: string | null = null, reprise: string | null = null;
   if (total + psap > 0) {
     const etat = await genererDocument(q, acteur, { modeleCode: 'ETAT_PPNA', typeDocument: 'ETAT_PROVISIONS', objet: { type: 'periode', id: p.id }, variables: {
       mois: mois.split('-').reverse().join('/'), total: gnf(total), psap: gnf(psap),
-      psap_lignes: sap.map(x => ({ prestataire: x.prestataire, nombre: String(x.nombre), montant: gnf(Number(x.montant)) })),
+      psap_lignes: [...sap.map(x => ({ prestataire: x.prestataire, nombre: String(x.nombre), montant: gnf(Number(x.montant)) })), ...dossiers.map(x => ({ prestataire: `Dossier de sinistre ${x.numero}`, nombre: '1', montant: gnf(Number(x.montant)) }))],
       lignes: lignes.map(x => ({ police: x.numero, periode: `${x.date_debut.split('-').reverse().join('/')} – ${x.date_fin.split('-').reverse().join('/')}`, prime: gnf(Number(x.prime_nette)), ppna: gnf(x.ppna) })),
     } });
     const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-13', reference: `PROV ${mois}`, pieceDocumentId: etat.id, date: fin, montants: { PPNA: total, PSAP: psap } });
@@ -91,6 +94,9 @@ export async function cloturerPeriode(q: Executant, acteur: Acteur, mois: string
     }
     for (const x of sap) {
       await q.query(`INSERT INTO provision_calcul (periode_id, type, composante, objet_type, objet_id, montant, ecriture_id) VALUES ($1,'PSAP','Prestations santé','prestataire',$2,$3,$4)`, [p.id, x.prestataire_id, Number(x.montant), ecritureId]);
+    }
+    for (const x of dossiers) {
+      await q.query(`INSERT INTO provision_calcul (periode_id, type, composante, objet_type, objet_id, montant, ecriture_id) VALUES ($1,'PSAP','Dossiers de sinistre','sinistre',$2,$3,$4)`, [p.id, x.sinistre_id, Number(x.montant), ecritureId]);
     }
     // FIN-RG-063 : reprise automatique à l'ouverture de la période suivante
     reprise = (await extourner(q, acteur, ecritureId, `Reprise des provisions de ${mois}`, ajouterJours(fin, 1))).numero;

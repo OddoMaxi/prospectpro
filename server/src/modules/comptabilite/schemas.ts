@@ -32,6 +32,8 @@ export const REGLES = {
   IMMOBILISATIONS: 'Compte d\'immobilisation de la catégorie du bien',
   SINISTRES_BRANCHE: 'Compte de sinistres de la branche du produit (une ligne par branche)',
   PRESTATAIRE: 'Auxiliaire du prestataire de santé (collectif 4681)',
+  BENEFICIAIRE: 'Auxiliaire du bénéficiaire d\'indemnité (collectif 4161, ouvert à l\'acceptation)',
+  TIERS_RESPONSABLE: 'Auxiliaire du tiers responsable ou de son assureur (collectif 4162)',
 } as const;
 
 export const schemaDefinition = z.object({

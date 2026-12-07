@@ -10,6 +10,10 @@ import {
 import {
   calculerGarantie, contesterRejet, demanderExpertise, enregistrerConclusions, instructionDuDossier, proposerDecision, rattacherFactureExpertise, reevaluerProvision,
 } from '../modules/sinistres/instruction.js';
+import {
+  abandonnerRecours, accepterPart, demanderAcceptationPart, demanderReouverture, designerTuteur, encaisserRecours, etablirOffre, ordonnerReglements, ouvrirRecours, reconnaitreRecours,
+  reglementDuDossier,
+} from '../modules/sinistres/reglement.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -94,6 +98,47 @@ export function routesSinistres(): Router {
       const t = (await q.query<{ tiers_id: string }>('SELECT d.tiers_id FROM sinistre s JOIN declarant d ON d.id = s.declarant_id WHERE s.id = $1', [uuid.parse(req.params.id)])).rows[0];
       return contesterRejet(q, req.acteur, { tiersId: t?.tiers_id ?? '', sinistreId: uuid.parse(req.params.id), ...d });
     }));
+  });
+  // § 10.5 : offre, acceptation, paiement, clôture, recours
+  r.get('/sinistres/:id/reglement', droit('DECISION_SINISTRE', 'CONSULTER'), async (req, res) => { res.json(await reglementDuDossier(getPool(), uuid.parse(req.params.id))); });
+  r.post('/sinistres/:id/offre', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ beneficiaires: z.array(z.object({ tiersId: uuid, quotite: z.number().positive().max(100) })).max(20).optional(),
+      representants: z.record(uuid, uuid.nullable()).optional(), fraisFunerairesA: uuid.optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => etablirOffre(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/parts/:id/code', droit('DECISION_SINISTRE', 'CREER'), async (req, res) => { res.json(await ecrire(req, q => demanderAcceptationPart(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/sinistres/parts/:id/acceptation', droit('DECISION_SINISTRE', 'CREER'), async (req, res) => {
+    const { code: c } = code.parse(req.body);
+    const x = await ecrire(req, q => accepterPart(q, req.acteur, uuid.parse(req.params.id), c, { assiste: true }));
+    if (x instanceof Refus) throw x.erreur;
+    res.json(x);
+  });
+  r.post('/sinistres/parts/:id/tuteur', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ tuteurTiersId: uuid, decisionDocumentId: uuid }).parse(req.body);
+    await ecrire(req, q => designerTuteur(q, req.acteur, uuid.parse(req.params.id), d));
+    res.status(204).end();
+  });
+  r.post('/sinistres/:id/reglements', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => { res.json(await ecrire(req, q => ordonnerReglements(q, req.acteur, uuid.parse(req.params.id)))); });
+  r.post('/sinistres/:id/reouverture', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const { motif } = z.object({ motif: z.string().min(3).max(300) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => demanderReouverture(q, req.acteur, uuid.parse(req.params.id), motif)));
+  });
+  r.post('/sinistres/:id/recours', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ tiersResponsableId: uuid, motif: z.string().min(3).max(300), montant: z.number().int().positive().optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => ouvrirRecours(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/recours/:id/reconnaissance', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ montant: z.number().int().positive(), pieceDocumentId: uuid }).parse(req.body);
+    res.json(await ecrire(req, q => reconnaitreRecours(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/recours/:id/encaissement', droit('PAIEMENT', 'CREER'), async (req, res) => {
+    const d = z.object({ montant: z.number().int().positive(), banque: z.string().min(1).max(20), reference: z.string().min(1).max(60), pieceDocumentId: uuid }).parse(req.body);
+    res.json(await ecrire(req, q => encaisserRecours(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/recours/:id/abandon', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const { motif } = z.object({ motif: z.string().min(3).max(300) }).parse(req.body);
+    await ecrire(req, q => abandonnerRecours(q, req.acteur, uuid.parse(req.params.id), motif));
+    res.status(204).end();
   });
   return r;
 }

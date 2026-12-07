@@ -25,6 +25,7 @@ import type { Config } from '../config.js';
 import { confirmerDeclaration, declarablesPar, deposerPieceSinistre, dossiersDuDeclarant, preparerDeclaration } from '../modules/sinistres/declaration.js';
 import { declaration as declarationSinistre, FORMATS_PIECE } from './routes-sinistres.js';
 import { contesterRejet } from '../modules/sinistres/instruction.js';
+import { accepterPart, demanderAcceptationPart, documentDePart, indemnitesDe } from '../modules/sinistres/reglement.js';
 import { deposerPiece, lireDocument, TAILLE_MAX_PIECE } from '../moteurs/documents.js';
 import { accepterRecapitulatif, controlerDossier, presenterRecapitulatif, tarifierDossier, enregistrerDonnees } from '../modules/production/dossiers.js';
 import { emettre } from '../modules/production/emission.js';
@@ -255,6 +256,20 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
     });
     if (r instanceof Refus) throw r.erreur;
     res.status(201).json(r);
+  });
+  // § 10.5 : parts d'indemnité du bénéficiaire (ou de son représentant légal), acceptation par code
+  s.get('/indemnites', async (req, res) => { res.json(await indemnitesDe(getPool(), req.clientEnLigne!)); });
+  s.get('/indemnites/:id/offre', async (req, res) => {
+    const doc = await documentDePart(getPool(), uuid.parse(req.params.id), req.clientEnLigne!);
+    const f = await ecrire(req, q => lireDocument(q, req.acteur, doc));
+    res.type(f.type).set('Content-Disposition', 'inline; filename="offre.pdf"').send(f.contenu);
+  });
+  s.post('/indemnites/:id/code', async (req, res) => { res.json(await ecrire(req, q => demanderAcceptationPart(q, req.acteur, uuid.parse(req.params.id), { tiersId: req.clientEnLigne! }))); });
+  s.post('/indemnites/:id/acceptation', async (req, res) => {
+    const { code } = z.object({ code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+    const r = await ecrire(req, q => accepterPart(q, req.acteur, uuid.parse(req.params.id), code, { tiersId: req.clientEnLigne! }));
+    if (r instanceof Refus) throw r.erreur;
+    res.json(r);
   });
   s.post('/sinistres/:id/reclamation', async (req, res) => {
     const { description } = z.object({ description: z.string().min(5).max(2000) }).parse(req.body);

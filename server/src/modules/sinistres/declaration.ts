@@ -225,6 +225,18 @@ async function constaterDeces(q: Executant, acteur: Acteur, sinistreId: string) 
     await deposerMotif(q, acteur, { carteId: m.carte_assure_id, code: 'DECES_CONSTATE', justification: `Acte de décès reçu (dossier ${s.numero})`, module: 'SIN' });
   }
   const ad = (await q.query<{ adhesion_id: string | null }>('SELECT adhesion_id FROM police_assure WHERE police_id = $1 AND tiers_id = $2 AND qualite = \'ADHERENT\' AND date_sortie IS NULL', [s.police_id, s.victime_id])).rows[0];
+  // SIN-RG-034 : décès de l'assuré principal (ou de l'adhérent) : garanties santé des ayants droit maintenues jusqu'à l'échéance
+  // selon le paramétrage du produit, la police s'éteignant alors à l'échéance (sauf avenant de changement de souscripteur) ;
+  // sans maintien, les ayants droit sortent à la date du décès
+  const principal = (await q.query<{ qualite: string; adhesion_id: string | null; maintien: boolean }>(
+    `SELECT pa.qualite, pa.adhesion_id, pr.maintien_ayants_droit_deces AS maintien FROM police_assure pa JOIN police p ON p.id = pa.police_id JOIN produit pr ON pr.id = p.produit_id
+      WHERE pa.police_id = $1 AND pa.tiers_id = $2 AND pa.qualite IN ('ASSURE_PRINCIPAL', 'ADHERENT') AND pa.date_sortie IS NULL LIMIT 1`, [s.police_id, s.victime_id])).rows[0];
+  if (principal?.qualite === 'ASSURE_PRINCIPAL') {
+    if (principal.maintien) await q.query('UPDATE police SET ne_pas_renouveler = true WHERE id = $1', [s.police_id]);
+    else await q.query(`UPDATE police_assure SET date_sortie = $3, motif_sortie = 'Décès de l''assuré principal' WHERE police_id = $1 AND tiers_id <> $2 AND date_sortie IS NULL`, [s.police_id, s.victime_id, s.date_evenement]);
+  } else if (principal?.qualite === 'ADHERENT' && !principal.maintien) {
+    await q.query(`UPDATE police_assure SET date_sortie = $3, motif_sortie = 'Décès de l''adhérent' WHERE adhesion_id = $1 AND tiers_id <> $2 AND date_sortie IS NULL`, [principal.adhesion_id, s.victime_id, s.date_evenement]);
+  }
   await q.query(`UPDATE police_assure SET date_sortie = $3, motif_sortie = 'Décès' WHERE police_id = $1 AND tiers_id = $2 AND date_sortie IS NULL`, [s.police_id, s.victime_id, s.date_evenement]);
   if (ad?.adhesion_id) {
     // SIN-RG-006 : sortie de l'effectif à la date du décès ; ses ayants droit conservent leurs droits (SIN-RG-034)

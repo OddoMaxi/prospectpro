@@ -196,6 +196,9 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
   { type: 'DECISION_SINISTRE', niveaux: [{ niveau: 1, profils: ['GEST_SINISTRES'] }, { niveau: 2, profils: ['DAF'], seuil: 10_000_000 }, { niveau: 3, profils: ['DIRECTION_GENERALE'], seuil: 50_000_000 }] },
   // SIN-RG-021 : réévaluation d'une provision au-delà du seuil SIN_SEUIL_REEVALUATION_PROVISION
   { type: 'REEVALUATION_PROVISION', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
+  { type: 'PAIEMENT_INDEMNITE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
+  // SIN-RG-033 : réouverture motivée, validée par un second gestionnaire
+  { type: 'REOUVERTURE_SINISTRE', niveaux: [{ niveau: 1, profils: ['GEST_SINISTRES'] }] },
 ];
 
 // ---------------------------------------------------------------- Règles légales (ARC-RG-003, annexe C)
@@ -300,6 +303,7 @@ export const PARAMETRES: P[] = [
   ['SIN_PROVISION_FRAIS_SOINS', 'Provision d\'ouverture : frais de soins (GNF, dans la limite du plafond)', 'SIN', 'MONTANT', '1000000'],
   ['SIN_PROVISION_JOURS_IT', 'Provision d\'ouverture : jours d\'incapacité temporaire', 'SIN', 'ENTIER', '30'],
   ['SIN_PROVISION_TAUX_IP_POURCENT', 'Provision d\'ouverture : taux d\'incapacité permanente (%)', 'SIN', 'ENTIER', '10'],
+  ['SIN_RELANCE_RECOURS_JOURS', 'Relance d\'un recours reconnu non encaissé (tous les, jours)', 'SIN', 'DUREE', '15'],
   ['SIN_PRECOCE_JOURS', 'Sinistre précoce : survenu moins de (jours) après l\'entrée de la victime au contrat', 'SIN', 'DUREE', '30'],
   ['SIN_RELANCE_PIECES_JOURS', 'Relance des pièces manquantes d\'un dossier de sinistre (tous les, jours)', 'SIN', 'DUREE', '7'],
   ['SIN_SEUIL_REEVALUATION_PROVISION', 'Seuil de réévaluation d\'une provision soumise à validation (GNF)', 'SIN', 'MONTANT', '5000000'],
@@ -313,6 +317,7 @@ export const PARAMETRES: P[] = [
   ['COLLECTIF_PRESTATAIRE', 'Collectif des prestataires de santé et pharmacies', 'FIN', 'TEXTE', '4681'],
   ['COLLECTIF_FOURNISSEUR', 'Collectif des fournisseurs', 'FIN', 'TEXTE', '461'],
   ['COLLECTIF_BENEFICIAIRE', 'Collectif des bénéficiaires d\'indemnités', 'FIN', 'TEXTE', '4161'],
+  ['COLLECTIF_TIERS_RESPONSABLE', 'Collectif des tiers responsables (recours à encaisser)', 'FIN', 'TEXTE', '4162'],
   ['FIN_LONGUEUR_AUXILIAIRES', 'Longueur des comptes auxiliaires', 'FIN', 'ENTIER', '10'],
   ['FIN_EXERCICES_OUVERTS_MAX', 'Exercices ouverts simultanément', 'FIN', 'ENTIER', '2'],
   ['FIN_SEUIL_FAIBLE_VALEUR', 'Seuil des biens de faible valeur (GNF HT)', 'FIN', 'MONTANT', '5000000'],
@@ -375,6 +380,8 @@ export const MODELES_NOTIFICATION: { code: string; canal: string; contenu: strin
   { code: 'ACCUSE_SINISTRE', canal: 'SMS', contenu: 'Prospect Pro : votre déclaration est enregistrée sous le n° {{numero}}. {{manquantes}} Déposez vos pièces dans votre espace ou à votre bureau.' },
   { code: 'RELANCE_PIECES_SINISTRE', canal: 'SMS', contenu: 'Prospect Pro : dossier de sinistre {{numero}} incomplet. Pièces attendues : {{manquantes}}. Le délai de décision court à partir du dossier complet.' },
   { code: 'DECES_DECLARE', canal: 'SMS', contenu: 'Prospect Pro : le décès de {{defunt}} a été déclaré. Sa carte est suspendue à titre conservatoire ; les autres assurés du contrat restent couverts. En cas d\'erreur, contactez votre bureau.' },
+  { code: 'OFFRE_INDEMNITE', canal: 'SMS', contenu: 'Prospect Pro : dossier {{numero}} : une indemnité de {{montant}} vous est proposée{{pour}}. Consultez l\'offre dans votre espace ou à votre bureau et acceptez-la avec le code qui vous sera envoyé.' },
+  { code: 'RELANCE_RECOURS', canal: 'SMS', contenu: 'Prospect Pro : recours au titre du sinistre {{numero}} : {{montant}} restent dus à la Compagnie. Merci de régulariser par virement en rappelant la référence {{numero}}.' },
   { code: 'SINISTRE_REJETE', canal: 'SMS', contenu: 'Prospect Pro : votre dossier de sinistre {{numero}} n\'est pas pris en charge ({{motif}}). La lettre motivée est dans votre espace ; vous pouvez former une réclamation, réexaminée sous 15 jours ouvrables.' },
   { code: 'SINISTRE_ACCEPTE', canal: 'SMS', contenu: 'Prospect Pro : votre dossier de sinistre {{numero}} est accepté pour {{montant}}. La proposition d\'indemnité vous sera adressée.' },
   { code: 'ACCEPTATION_DOCUMENT', canal: 'SMS', contenu: 'Prospect Pro : code {{code}} pour accepter « {{document}} » (réf. {{empreinte}}). Valable 5 minutes. Ne le communiquez qu\'à la personne qui vous assiste, après avoir lu le document.' },
@@ -424,6 +431,7 @@ export const COMPTES_PROPOSES: { numero: string; libelle: string; parent?: strin
   { numero: '412', libelle: 'Créances sur les assurés', parent: '41', collectif: true, sens: 'D' },
   { numero: '416', libelle: 'Assurés et bénéficiaires', parent: '41', imputable: false },
   { numero: '4161', libelle: 'Assurés et bénéficiaires – indemnités à payer', parent: '416', collectif: true, sens: 'C' },
+  { numero: '4162', libelle: 'Tiers responsables et leurs assureurs – recours à encaisser', parent: '416', collectif: true, sens: 'D' },
   { numero: '419', libelle: 'Assurés créditeurs', parent: '41', imputable: false },
   { numero: '4191', libelle: 'Assurés – versements programmés reçus d\'avance', parent: '419', collectif: true, sens: 'C' },
   { numero: '46', libelle: 'Débiteurs et créditeurs divers', imputable: false },
@@ -504,6 +512,8 @@ export const COMPTES_PROPOSES: { numero: string; libelle: string; parent?: strin
   { numero: '75', libelle: 'Autres produits techniques', imputable: false },
   { numero: '751', libelle: 'Accessoires', parent: '75', imputable: false },
   { numero: '7511', libelle: 'Coûts de polices et accessoires', parent: '751', sens: 'C' },
+  { numero: '758', libelle: 'Recours', parent: '75', imputable: false },
+  { numero: '7581', libelle: 'Produits de recours contre les tiers responsables', parent: '758', sens: 'C' },
 ];
 
 /**
@@ -613,6 +623,11 @@ export const SCHEMAS: { codeEvt: string; typeEvenement: string; journal: string;
   { codeEvt: 'EVT-08', typeEvenement: 'FACTURE_MENSUELLE_VALIDEE', journal: 'SAN', libelle: 'Facture mensuelle {{reference}} – {{prestataire}}', lignes: [d('SINISTRES_BRANCHE', '*'), c('PRESTATAIRE', 'MONTANT')] },
   { codeEvt: 'EVT-09', typeEvenement: 'PAIEMENT_EXECUTE', journal: 'TRE', libelle: 'Paiement de la facture {{reference}} – {{prestataire}}', lignes: [d('PRESTATAIRE', 'MONTANT'), c('TRESORERIE', 'MONTANT')] },
   // Provisions techniques : primes non acquises et sinistres à payer (prestations santé non encore facturées, SAN-RG-045)
+  // EVT-10, 11 : indemnité acceptée par chaque bénéficiaire (dette), puis payée ; EVT-25 : recours reconnu (produit), puis encaissé
+  { codeEvt: 'EVT-10', typeEvenement: 'INDEMNITE_VALIDEE', journal: 'SIN', libelle: 'Indemnité {{reference}} – {{beneficiaire}}', lignes: [d('60212', 'MONTANT'), c('BENEFICIAIRE', 'MONTANT')] },
+  { codeEvt: 'EVT-11', typeEvenement: 'PAIEMENT_EXECUTE', journal: 'TRE', libelle: 'Paiement de l\'indemnité {{reference}} – {{beneficiaire}}', lignes: [d('BENEFICIAIRE', 'MONTANT'), c('TRESORERIE', 'MONTANT')] },
+  { codeEvt: 'EVT-25', typeEvenement: 'RECOURS_RECONNU', journal: 'SIN', libelle: 'Recours reconnu {{reference}} – {{tiers}}', lignes: [d('TIERS_RESPONSABLE', 'RECONNU'), c('7581', 'RECONNU')] },
+  { codeEvt: 'EVT-25', typeEvenement: 'RECOURS_ENCAISSE', journal: 'ENC', libelle: 'Encaissement du recours {{reference}} – {{tiers}}', lignes: [d('TRESORERIE', 'ENCAISSE'), c('TIERS_RESPONSABLE', 'ENCAISSE')] },
   { codeEvt: 'EVT-13', typeEvenement: 'CLOTURE_PERIODE', journal: 'INV', libelle: 'Provisions techniques {{reference}}', lignes: [d('6591', 'PPNA'), c('3212', 'PPNA'), d('6591', 'PSAP'), c('3251', 'PSAP')] },
   { codeEvt: 'EVT-14', typeEvenement: 'DECLARATION_TAXE_VALIDEE', journal: 'AUT', libelle: 'Liquidation de la déclaration {{reference}}', lignes: [d('COMPTE_TAXE', 'MONTANT'), c('4341', 'MONTANT')] },
   { codeEvt: 'EVT-14', typeEvenement: 'DECLARATION_TAXE_VALIDEE', journal: 'TRE', libelle: 'Paiement de la déclaration {{reference}}', lignes: [d('4341', 'PAIEMENT'), c('TRESORERIE', 'PAIEMENT')] },
@@ -669,6 +684,14 @@ export const PIECES_EXIGEES: { type: string; code: string; libelle: string; orig
 ];
 
 export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string }[] = [
+  {
+    code: 'OFFRE_INDEMNITE', libelle: 'Proposition d\'indemnité',
+    contenu: ['# Proposition d\'indemnité – dossier n° {{numero}}', 'Police n° {{police}} – victime : {{victime}} – {{type}} du {{date}}', '## Calcul',
+      '| Garantie | Calcul | Montant |', '{{#garanties}}| {{libelle}} | {{detail}} | {{montant}} |', '{{/garanties}}', '**Indemnité totale : {{total}}**', '**Part soumise à votre acceptation : {{part}}**',
+      '## Bénéficiaires', '| Bénéficiaire | Quotité | Montant | Versé à |', '{{#beneficiaires}}| {{nom}} | {{quotite}} | {{montant}} | {{verse_a}} |', '{{/beneficiaires}}',
+      '---', 'Paiement par virement ou monnaie électronique, sur des coordonnées vérifiées au nom du bénéficiaire ou de son représentant légal, au plus tard {{delai}} jours après l\'acceptation. Chaque bénéficiaire accepte sa part par le code reçu par SMS.',
+      'Conakry, le {{date_document}}'].join('\n'),
+  },
   {
     code: 'LETTRE_REJET_SINISTRE', libelle: 'Lettre de rejet d\'un sinistre',
     contenu: ['# Dossier de sinistre n° {{numero}} – décision de rejet', '{{declarant}}', 'Police n° {{police}} – victime : {{victime}} – {{type}} du {{date}}',
@@ -843,8 +866,8 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
   {
     code: 'ETAT_PPNA', libelle: 'État des provisions techniques',
     contenu: ['# Provision pour primes non acquises – {{mois}}', 'Calcul police par police, au prorata au jour près de la prime nette restant à courir après la fin du mois.',
-      '| Police | Période de garantie | Prime nette | PPNA |', '{{#lignes}}| {{police}} | {{periode}} | {{prime}} | {{ppna}} |', '{{/lignes}}', 'Total de la provision pour primes non acquises : {{total}}.', '## Provision pour sinistres à payer', 'Prestations santé validées non encore reprises dans une facture mensuelle validée : {{psap}}.',
-      '| Prestataire | Prestations | Montant |', '{{#psap_lignes}}| {{prestataire}} | {{nombre}} | {{montant}} |', '{{/psap_lignes}}',
+      '| Police | Période de garantie | Prime nette | PPNA |', '{{#lignes}}| {{police}} | {{periode}} | {{prime}} | {{ppna}} |', '{{/lignes}}', 'Total de la provision pour primes non acquises : {{total}}.', '## Provision pour sinistres à payer', 'Prestations santé validées non encore reprises dans une facture mensuelle validée et provisions des dossiers de sinistre ouverts : {{psap}}.',
+      '| Prestataire ou dossier | Nombre | Montant |', '{{#psap_lignes}}| {{prestataire}} | {{nombre}} | {{montant}} |', '{{/psap_lignes}}',
       'La provision est reprise au premier jour de la période suivante.', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {

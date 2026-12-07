@@ -4,6 +4,7 @@
  * Fuseau : Africa/Conakry. Chaque traitement s'exécute dans sa transaction, au nom du système, et il est journalisé.
  */
 import { relancerPieces } from './modules/sinistres/declaration.js';
+import { relancerRecours } from './modules/sinistres/reglement.js';
 import { traiterImpayes } from './modules/production/nonPaiement.js';
 import { basculerJournee } from './modules/finances/cloture.js';
 import { PgBoss } from 'pg-boss';
@@ -74,6 +75,7 @@ export const TRAITEMENTS: Traitement[] = [
   quotidien('prescriptions-expirees', 'Ordonnances et bons d\'examens non servis à l\'échéance de leur validité (SAN-RG-023)', '15 0 * * *', q => expirerPrescriptions(q)),
   quotidien('urgences-provisoires', 'Prises en charge d\'urgence non confirmées dans le délai : actes non urgents rejetés (SAN-RG-090)', '*/15 * * * *', q => expirerUrgences(q, systeme)),
   quotidien('relances-pieces-sinistres', 'Relances des pièces manquantes des dossiers de sinistre (SIN-RG-013)', '0 8 * * *', q => relancerPieces(q, systeme)),
+  quotidien('relances-recours', 'Relances des recours reconnus non encaissés (SIN-RG-035)', '30 8 * * *', q => relancerRecours(q)),
   quotidien('reclamations-escalade', 'Escalade des réclamations sans réponse à l\'échéance (§ 8.10)', '0 7 * * *', q => escaladerReclamations(q, systeme)),
 ];
 
