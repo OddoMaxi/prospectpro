@@ -6,6 +6,7 @@ import { ajouterJours, aujourdhui } from '../src/noyau/dates.js';
 import { creerFicheImputation, creerJournal, fermerJournal, supprimerJournal } from '../src/modules/finances/saisie.js';
 import { anomalies, basculerJournee, cloturerPeriode, listerDeclarations, ppna, preparerDeclaration } from '../src/modules/finances/cloture.js';
 import { normaliserNumero } from '../src/modules/comptabilite/plan.js';
+import { creerExercice } from '../src/modules/comptabilite/exercices.js';
 import { emettrePolice, preparer, valider, type Contexte } from './contexte-production.js';
 import { fermer, ouvrir, pieceFictive, utilisateur } from './outils.js';
 
@@ -26,6 +27,11 @@ beforeAll(async () => {
   comptable = await utilisateur(c.admin, 'comptable', [{ code: 'COMPTABLE' }], c.dg);
   comptable2 = await utilisateur(c.admin, 'chef.comptable', [{ code: 'COMPTABLE' }], c.dg);
   piece = await pieceFictive();
+  // En décembre, la reprise de la clôture du mois tombe le 1er janvier : l'exercice suivant doit être ouvert (FIN-RG-071)
+  if (MOIS.endsWith('-12')) {
+    const an = Number(MOIS.slice(0, 4)) + 1;
+    await transaction(c.admin.utilisateurId, q => creerExercice(q, c.admin, { code: String(an), dateDebut: `${an}-01-01`, dateFin: `${an}-12-31` }));
+  }
   await emettrePolice(c, 'CLIENT-FIN');
 }, 90_000);
 afterAll(fermer);

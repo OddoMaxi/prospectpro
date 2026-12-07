@@ -1,5 +1,5 @@
 /** SI-01 Corbeille des sinistres, SI-05 Déclarer un sinistre (back-office), SI-02 Dossier (déclaration, pièces, doublon, décès erroné). */
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, date, dateHeure, montant, ouvrirFichier } from '../../noyau/api';
 import { Carte, Champ, Chargement, ChoixTiers, DepotPiece, Indicateur, Message, MessageErreur, Modale, Page, useAvis } from '../../noyau/composants';
@@ -20,12 +20,13 @@ const LIENS: Record<string, string> = { ASSURE: 'Assuré lui-même', SOUSCRIPTEU
 interface Ligne {
   id: string; numero: string; type: string; statut: string; date_evenement: string; declare_le: string; tardif: boolean; provision_courante: string; doublon: boolean; doublon_de: string | null;
   pieces_total: number; pieces_recues: number; police: string; victime: string; gestionnaire: string | null;
+  rejet_propose: string | null; precoce: boolean; jours_decision: number | null; delai_cible: number;
 }
 interface Piece { id: string; code: string | null; libelle: string; original_requis: boolean; recue: boolean; conforme: boolean | null; piece_recue_id: string | null; document_id: string | null }
 interface Fiche {
   id: string; numero: string; type: string; libelle_type: string; statut: string; police: string; victime: string; declarant: string; lien_assure: string; date_evenement: string; lieu: string;
   circonstances: string; declare_le: string; tardif: boolean; dossier_complet_le: string | null; gestionnaire: string | null; assiste: string | null; doublon_de: string | null; doublon_decision: string | null;
-  motif_cloture: string | null; provision_courante: string; garanties: { id: string; code: string; libelle: string }[]; pieces: Piece[];
+  motif_cloture: string | null; provision_courante: string; garanties: { id: string; code: string; libelle: string; type: string; montant_calcule: string | number | null }[]; pieces: Piece[];
 }
 
 export function PageCorbeilleSinistres() {
@@ -41,7 +42,7 @@ export function PageCorbeilleSinistres() {
       <div className="grille quatre">
         <Indicateur libelle="Dossiers ouverts" valeur={ouverts.length} />
         <Indicateur libelle="Incomplets" valeur={d.filter(x => x.statut === 'INCOMPLET').length} couleur="orange" />
-        <Indicateur libelle="Doublons à trancher" valeur={d.filter(x => x.doublon).length} couleur={d.some(x => x.doublon) ? 'rouge' : undefined} />
+        <Indicateur libelle={`Décision > ${d[0]?.delai_cible ?? 30} jours ouvrables`} valeur={d.filter(x => (x.jours_decision ?? 0) > x.delai_cible).length} couleur={d.some(x => (x.jours_decision ?? 0) > x.delai_cible) ? 'rouge' : undefined} />
         <Indicateur libelle="Provisions (GNF)" valeur={montant(ouverts.reduce((s, x) => s + Number(x.provision_courante), 0))} />
       </div>
       <div className="filtres">
@@ -55,7 +56,9 @@ export function PageCorbeilleSinistres() {
             <tbody>{d.map(x => <tr key={x.id} onClick={() => nav(`/sinistres/${x.id}`)} style={{ cursor: 'pointer' }}>
               <td className="code">{x.numero}</td><td>{x.victime}<br /><small className="doux">{x.police}</small></td><td>{TYPES_SINISTRE[x.type] ?? x.type}</td><td>{date(x.date_evenement)}</td>
               <td>{x.pieces_recues} / {x.pieces_total}</td><td className="nombre">{montant(x.provision_courante)}</td>
-              <td>{x.doublon ? <span className="rouge">Doublon probable de {x.doublon_de}</span> : x.tardif ? <span className="orange">Déclaration tardive</span> : '—'}</td>
+              <td>{[x.rejet_propose && <span key="r" className="rouge">Rejet proposé : {x.rejet_propose}</span>, x.doublon && <span key="d" className="rouge">Doublon probable de {x.doublon_de}</span>,
+                (x.jours_decision ?? 0) > x.delai_cible && <span key="j" className="rouge">Décision en retard ({x.jours_decision} j. ouvrables)</span>, x.precoce && <span key="p" className="orange">Sinistre précoce</span>,
+                x.tardif && <span key="t" className="orange">Déclaration tardive</span>].filter(Boolean).reduce<React.ReactNode[]>((a, e, i) => (i ? [...a, <br key={`b${i}`} />, e] : [e]), []) }{!x.rejet_propose && !x.doublon && !x.precoce && !x.tardif && !((x.jours_decision ?? 0) > x.delai_cible) && '—'}</td>
               <td>{x.gestionnaire ?? '—'}</td><td><StatutDe table={STATUTS_SINISTRE} v={x.statut} /></td></tr>)}</tbody></table>}
       </Carte>
     </Page>
@@ -158,6 +161,7 @@ export function PageFicheSinistre() {
             </tr>)}</tbody></table>
         </Carte>
       </div>
+      <Instruction s={s} recharger={() => void f.recharger()} avis={avis} />
       {modale === 'doublon' && <Doublon id={s.id} de={s.doublon_de!} fermer={() => setModale(null)} apres={m => { setModale(null); avis(m); void f.recharger(); }} />}
       {modale === 'deces' && <DecesErrone id={s.id} fermer={() => setModale(null)} apres={m => { setModale(null); avis(m); void f.recharger(); }} />}
       {modale && typeof modale === 'object' && <Controle p={modale.piece} fermer={() => setModale(null)} apres={m => { setModale(null); avis(m); void f.recharger(); }} />}
@@ -199,5 +203,104 @@ function Controle({ p, fermer, apres }: { p: Piece; fermer: () => void; apres: (
     <Champ libelle="Motif de non-conformité"><input value={motif} onChange={e => setMotif(e.target.value)} /></Champ>
     <div className="actions"><button className="bouton" disabled={a.enCours} onClick={() => decider(true)}>Conforme</button>
       <button className="bouton secondaire" disabled={motif.length < 3 || a.enCours} onClick={() => decider(false)}>Non conforme</button></div>
+  </Modale>;
+}
+
+interface Instr {
+  controles: { code: string; libelle: string; ok: boolean; detail?: string }[]; rejet_propose: string | null; precoce: boolean; delai: { jours: number; cible: number } | null;
+  provisions: { cree_le: string; ancienne_valeur: string; nouvelle_valeur: string; motif: string; statut: string; auteur: string | null }[];
+  decisions: { cree_le: string; decision: string; montant_total: string; motif: string; clause: string | null; lettre_document_id: string | null }[];
+  decision_en_cours: { id: string; montant: string; niveaux_requis: number; niveaux_valides: number; donnees: { decision: string; motif: string } } | null;
+  expertises: { id: string; expert: string; objet: string; demandee_le: string; conclusions_le: string | null; conclusions: string | null; facture_achat_id: string | null }[];
+  reclamations: { numero: string; statut: string; echeance: string; reponse: string | null }[];
+  sinistre_garanties?: never;
+}
+
+/** SI-02 / SI-03 : contrôles, provision, expertise, calcul, décision (SIN-RG-020 à 025). */
+function Instruction({ s, recharger, avis }: { s: Fiche; recharger: () => void; avis: (m: string) => void }) {
+  const i = useDonnees<Instr>(`/sinistres/${s.id}/instruction`);
+  const { peut } = useSession();
+  const a = useAction();
+  const [modale, setModale] = useState<null | 'provision' | 'expertise' | 'decision' | { calcul: Fiche['garanties'][number] } | { conclusions: string }>(null);
+  const apres = (m: string) => { setModale(null); avis(m); recharger(); void i.recharger(); };
+  if (i.erreur) return <MessageErreur erreur={i.erreur} />;
+  if (!i.donnees) return <Chargement />;
+  const x = i.donnees;
+  const enInstruction = ['DECLARE', 'INCOMPLET', 'EN_INSTRUCTION'].includes(s.statut);
+  const modifier = peut('DECISION_SINISTRE:MODIFIER');
+  return <>
+    <MessageErreur erreur={a.erreur} />
+    {x.rejet_propose && <Message type="erreur" titre="Rejet proposé">{x.rejet_propose}. Le dossier est ouvert : la décision reste motivée et validée.</Message>}
+    {x.precoce && <Message type="attention">Sinistre précoce : survenu peu après l'entrée de la victime au contrat.</Message>}
+    <div className="grille deux">
+      <Carte titre="Contrôles automatiques (moteur de droits)" repere={4}>
+        <ul className="liste-controles">{x.controles.map(c => <li key={c.code}><span className={c.ok ? 'vert' : 'rouge'}>{c.ok ? '✓' : '✗'}</span> {c.libelle}{c.detail ? <small className="doux"> – {c.detail}</small> : null}</li>)}</ul>
+        {x.delai && <p className={x.delai.jours > x.delai.cible ? 'rouge' : 'doux'}>Délai de décision : {x.delai.jours} / {x.delai.cible} jours ouvrables depuis le dossier complet.</p>}
+      </Carte>
+      <Carte titre="Provision du dossier" repere={5} actions={modifier && !['CLOS', 'REJETE'].includes(s.statut) && <button className="bouton secondaire petit" onClick={() => setModale('provision')}>Réévaluer</button>}>
+        <p><b>{montant(s.provision_courante)} GNF</b></p>
+        <table className="tableau"><thead><tr><th>Date</th><th className="nombre">Avant</th><th className="nombre">Après</th><th>Motif</th><th>Auteur</th></tr></thead>
+          <tbody>{x.provisions.map((p, k) => <tr key={k}><td>{dateHeure(p.cree_le)}</td><td className="nombre">{montant(p.ancienne_valeur)}</td><td className="nombre">{montant(p.nouvelle_valeur)}</td>
+            <td>{p.motif}{p.statut !== 'APPLIQUE' && <> <span className={`statut ${p.statut === 'A_VALIDER' ? 'orange' : 'rouge'}`}>{p.statut === 'A_VALIDER' ? 'À valider' : 'Refusée'}</span></>}</td><td>{p.auteur ?? 'barème'}</td></tr>)}</tbody></table>
+      </Carte>
+    </div>
+    <div className="grille deux">
+      <Carte titre="Calcul des garanties" repere={6}>
+        <table className="tableau"><thead><tr><th>Garantie</th><th className="nombre">Montant</th><th /></tr></thead>
+          <tbody>{s.garanties.map(g => <tr key={g.id}><td>{g.libelle}</td><td className="nombre">{montant(g.montant_calcule)}</td>
+            <td>{enInstruction && modifier && <button className="lien" onClick={() => setModale({ calcul: g })}>calculer</button>}</td></tr>)}</tbody></table>
+        <p className="doux">Total : {montant(s.garanties.reduce((t, g) => t + Number(g.montant_calcule ?? 0), 0))} GNF</p>
+      </Carte>
+      <Carte titre="Expertise médicale" repere={7} actions={enInstruction && modifier && <button className="bouton secondaire petit" onClick={() => setModale('expertise')}>Demander</button>}>
+        {!x.expertises.length ? <div className="vide">Aucune expertise.</div> : x.expertises.map(e => <div key={e.id} className="el-prescription">
+          <b>{e.expert}</b> – {e.objet} <small className="doux">({dateHeure(e.demandee_le)})</small>
+          <div>{e.conclusions ?? <>Conclusions attendues. {modifier && <button className="lien" onClick={() => setModale({ conclusions: e.id })}>Saisir</button>}</>}</div>
+          <small className="doux">{e.facture_achat_id ? 'Facture d\'achat rattachée' : 'Facture de l\'expert : à saisir en facture d\'achat'}</small>
+        </div>)}
+      </Carte>
+    </div>
+    <Carte titre="Décision" repere={8} actions={enInstruction && peut('DECISION_SINISTRE:CREER') && <button className="bouton" onClick={() => setModale('decision')}>Proposer la décision</button>}>
+      {x.decision_en_cours && <Message type="info">Décision proposée ({x.decision_en_cours.donnees.decision === 'ACCEPTE' ? 'acceptation' : 'rejet'}, {montant(x.decision_en_cours.montant)} GNF) : {x.decision_en_cours.niveaux_valides} / {x.decision_en_cours.niveaux_requis} niveau(x) de validation.</Message>}
+      {!x.decisions.length && !x.decision_en_cours ? <div className="vide">Aucune décision.</div> : <table className="tableau"><tbody>{x.decisions.map((d, k) => <tr key={k}>
+        <td>{dateHeure(d.cree_le)}</td><td><StatutDe table={STATUTS_SINISTRE} v={d.decision} /></td><td className="nombre">{montant(d.montant_total)}</td><td>{d.motif}{d.clause ? <><br /><small className="doux">{d.clause}</small></> : null}</td>
+        <td>{d.lettre_document_id && <button className="lien" onClick={() => void ouvrirFichier('GET', `/documents/${d.lettre_document_id}/fichier`)}>lettre</button>}</td></tr>)}</tbody></table>}
+      {x.reclamations.map(r => <p key={r.numero}>Réclamation {r.numero} : {r.statut.toLowerCase()} (échéance {date(r.echeance)}){r.reponse ? ` – ${r.reponse}` : ''}</p>)}
+    </Carte>
+    {modale === 'provision' && <Formulaire titre="Réévaluer la provision" fermer={() => setModale(null)} champs={[['montant', 'Nouvelle provision (GNF)', 'nombre'], ['motif', 'Motif', 'texte']]}
+      envoyer={v => api<{ aValider: boolean }>('POST', `/sinistres/${s.id}/provision`, { montant: Number(v.montant), motif: v.motif }).then(r => apres(r.aValider ? 'Écart au-delà du seuil : réévaluation soumise à validation' : 'Provision réévaluée'))} />}
+    {modale === 'decision' && <Formulaire titre="Proposer la décision" fermer={() => setModale(null)} champs={[['decision', 'Décision', ['ACCEPTE:Acceptation', 'REJETE:Rejet']], ['motif', 'Motif', 'texte'], ['clause', 'Clause du contrat invoquée (rejet)', 'ligne']]}
+      envoyer={v => api<{ niveaux: number }>('POST', `/sinistres/${s.id}/decision`, { decision: v.decision, motif: v.motif, clause: v.clause || undefined }).then(r => apres(`Décision soumise : ${r.niveaux} niveau(x) de validation`))} />}
+    {modale === 'expertise' && <Expertise id={s.id} fermer={() => setModale(null)} apres={apres} />}
+    {modale && typeof modale === 'object' && 'conclusions' in modale && <Formulaire titre="Conclusions de l'expert" fermer={() => setModale(null)} champs={[['texte', 'Conclusions (chiffrées, secret médical)', 'texte']]}
+      envoyer={v => api('POST', `/sinistres/expertises/${modale.conclusions}/conclusions`, { texte: v.texte }).then(() => apres('Conclusions enregistrées'))} />}
+    {modale && typeof modale === 'object' && 'calcul' in modale && <Formulaire titre={`Calcul – ${modale.calcul.libelle}`} fermer={() => setModale(null)}
+      champs={modale.calcul.type === 'FRAIS_SOINS' ? [['fraisReels', 'Frais justifiés (GNF)', 'nombre']] : modale.calcul.type === 'INCAPACITE_TEMPORAIRE' ? [['joursIncapacite', 'Jours d\'incapacité', 'nombre']] : modale.calcul.type === 'INCAPACITE_PERMANENTE' ? [['tauxIncapacite', 'Taux d\'incapacité (%)', 'nombre']] : []}
+      envoyer={v => api('POST', `/sinistres/garanties/${modale.calcul.id}/calcul`, {
+        ...(v.fraisReels ? { fraisReels: Number(v.fraisReels) } : {}), ...(v.joursIncapacite ? { joursIncapacite: Number(v.joursIncapacite) } : {}), ...(v.tauxIncapacite ? { tauxIncapacite: Number(v.tauxIncapacite) / 100 } : {}),
+      }).then(() => apres('Garantie calculée'))} />}
+  </>;
+}
+
+type Champ = [string, string, 'texte' | 'ligne' | 'nombre' | string[]];
+function Formulaire({ titre, champs, envoyer, fermer }: { titre: string; champs: Champ[]; envoyer: (v: Record<string, string>) => Promise<unknown>; fermer: () => void }) {
+  const [v, setV] = useState<Record<string, string>>(Object.fromEntries(champs.map(([k, , t]) => [k, Array.isArray(t) ? t[0]!.split(':')[0]! : ''])));
+  const a = useAction();
+  return <Modale titre={titre} fermer={fermer}>
+    <MessageErreur erreur={a.erreur} />
+    {champs.map(([k, l, t]) => <Champ key={k} libelle={l}>{Array.isArray(t) ? <select value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })}>{t.map(o => { const [c, x] = o.split(':'); return <option key={c} value={c}>{x}</option>; })}</select>
+      : t === 'texte' ? <textarea rows={3} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} /> : <input inputMode={t === 'nombre' ? 'decimal' : undefined} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} />}</Champ>)}
+    <div className="actions"><button className="bouton" disabled={a.enCours} onClick={() => void a.executer(() => envoyer(v))}>Enregistrer</button></div>
+  </Modale>;
+}
+
+function Expertise({ id, fermer, apres }: { id: string; fermer: () => void; apres: (m: string) => void }) {
+  const [expert, setExpert] = useState<{ id: string; nom: string } | null>(null), [objet, setObjet] = useState('');
+  const a = useAction();
+  return <Modale titre="Demander une expertise médicale" fermer={fermer}>
+    <MessageErreur erreur={a.erreur} />
+    <Champ libelle="Médecin expert"><ChoixTiers valeur={expert} choisir={setExpert} /></Champ>
+    <Champ libelle="Objet"><input value={objet} onChange={e => setObjet(e.target.value)} /></Champ>
+    <Message>La facture de l'expert est prise en charge par la Compagnie : elle est saisie en facture d'achat et rattachée au dossier.</Message>
+    <div className="actions"><button className="bouton" disabled={!expert || objet.length < 3 || a.enCours} onClick={() => void a.executer(() => api('POST', `/sinistres/${id}/expertises`, { expertTiersId: expert!.id, objet })).then(r => r && apres('Expertise demandée'))}>Demander</button></div>
   </Modale>;
 }

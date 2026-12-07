@@ -521,12 +521,18 @@ function MesSinistres() {
     { policeId, victimeId, type: f.type, dateEvenement: f.dateEvenement, lieu: f.lieu, circonstances: f.circonstances }, j).then(setAttente).catch(erreur);
   const confirmer = () => void api<{ numero: string; existant: boolean }>('POST', `/public/en-ligne/sinistres/declarations/${attente!.declarationId}/confirmation`, { code }, j)
     .then(r => { setAttente(null); setOuvert(false); setCode(''); setMessage({ ok: true, texte: r.existant ? `Ce sinistre est déjà déclaré : dossier ${r.numero}.` : `Déclaration enregistrée : dossier ${r.numero}.` }); charger(); }).catch(erreur);
+  const lettre = async (id: string) => {
+    const r = await fetch(`/api/public/en-ligne/sinistres/${id}/lettre`, { headers: { Authorization: `Bearer ${j}` } });
+    if (r.ok) window.open(URL.createObjectURL(await r.blob()), '_blank');
+  };
   const deposer = (dossier: string, piece: string, fichier: File) => void api('POST', `/public/en-ligne/sinistres/${dossier}/pieces?pieceExigeeId=${piece}`, fichier, j)
     .then(() => { setMessage({ ok: true, texte: 'Pièce reçue.' }); charger(); }).catch(erreur);
   return <section className="el-carte"><h2>Mes sinistres</h2>
     {message && <div className={`message ${message.ok ? 'succes' : 'erreur'}`}>{message.texte}</div>}
     {l.map(d => <div key={d.id} className="el-prescription">
       <b className="code">{d.numero}</b> – {TYPES_SINISTRE[d.type] ?? d.type}, {d.victime} ({date(d.date_evenement)}) · {STATUTS_SINISTRE[d.statut]?.[0] ?? d.statut}
+      {d.statut === 'REJETE' && <div className="el-actions"><button className="lien" onClick={() => void lettre(d.id)}>Lire la lettre de décision</button>
+        <button className="lien" onClick={() => { const t = window.prompt('Motif de votre réclamation'); if (t && t.trim().length >= 5) void api<{ numero: string }>('POST', `/public/en-ligne/sinistres/${d.id}/reclamation`, { description: t.trim() }, j).then(r => setMessage({ ok: true, texte: `Réclamation ${r.numero} enregistrée : réponse sous 15 jours ouvrables.` })).catch(erreur); }}>Former une réclamation</button></div>}
       {d.pieces.filter(p => !p.recue).map(p => <div key={p.id}>Pièce manquante : {p.libelle}{' '}
         <label className="lien">déposer<input type="file" hidden accept="application/pdf,image/jpeg,image/png" onChange={e => { const x = e.target.files?.[0]; if (x) deposer(d.id, p.id, x); e.target.value = ''; }} /></label></div>)}
     </div>)}

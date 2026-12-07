@@ -24,6 +24,7 @@ import { Refus, type ContexteAuth } from '../modules/auth/service.js';
 import type { Config } from '../config.js';
 import { confirmerDeclaration, declarablesPar, deposerPieceSinistre, dossiersDuDeclarant, preparerDeclaration } from '../modules/sinistres/declaration.js';
 import { declaration as declarationSinistre, FORMATS_PIECE } from './routes-sinistres.js';
+import { contesterRejet } from '../modules/sinistres/instruction.js';
 import { deposerPiece, lireDocument, TAILLE_MAX_PIECE } from '../moteurs/documents.js';
 import { accepterRecapitulatif, controlerDossier, presenterRecapitulatif, tarifierDossier, enregistrerDonnees } from '../modules/production/dossiers.js';
 import { emettre } from '../modules/production/emission.js';
@@ -254,6 +255,19 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
     });
     if (r instanceof Refus) throw r.erreur;
     res.status(201).json(r);
+  });
+  s.post('/sinistres/:id/reclamation', async (req, res) => {
+    const { description } = z.object({ description: z.string().min(5).max(2000) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => contesterRejet(q, req.acteur, { tiersId: req.clientEnLigne!, sinistreId: uuid.parse(req.params.id), description })));
+  });
+  s.get('/sinistres/:id/lettre', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const l = (await getPool().query<{ lettre_document_id: string }>(
+      `SELECT ds.lettre_document_id FROM decision_sinistre ds JOIN sinistre s ON s.id = ds.sinistre_id JOIN declarant d ON d.id = s.declarant_id
+        WHERE s.id = $1 AND d.tiers_id = $2 AND ds.lettre_document_id IS NOT NULL ORDER BY ds.cree_le DESC LIMIT 1`, [id, req.clientEnLigne!])).rows[0];
+    if (!l) { res.status(404).end(); return; }
+    const f = await ecrire(req, q => lireDocument(q, req.acteur, l.lettre_document_id));
+    res.type(f.type).set('Content-Disposition', 'inline; filename="decision.pdf"').send(f.contenu);
   });
   s.post('/sinistres/:id/pieces', FORMATS_PIECE, async (req, res) => {
     const id = uuid.parse(req.params.id);

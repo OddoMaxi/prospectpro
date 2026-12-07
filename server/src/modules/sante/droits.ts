@@ -253,3 +253,44 @@ export async function restituer(q: Executant, r: Reservation, montantReel?: numb
       [m.compteurId, Math.round(m.montant * ratio), m.actes]);
   }
 }
+
+// ---------------------------------------------------------------- Sinistres (SIN-RG-020 ; CA-SIN-01)
+
+export interface ControleSinistre { code: 'POLICE_ACTIVE' | 'VICTIME_COUVERTE' | 'GARANTIE_SOUSCRITE' | 'CONSENTEMENT_DECES' | 'CARENCE'; libelle: string; ok: boolean; detail?: string }
+
+/**
+ * Droits d'une victime à la date d'un sinistre, pour le module Sinistres (ARC-RG-010, sans recalcul propre) : police
+ * active à la date (période payée, pas de suspension en cours à cette date), victime couverte, garanties souscrites,
+ * consentement à la garantie décès (art. 193) et carence (hors frais de soins, dont l'accident lève la carence).
+ */
+export async function droitsSinistre(q: Executant, d: { policeId: string; tiersId: string; date: string; typesGarantie: string[] }) {
+  const controles: ControleSinistre[] = [];
+  const p = (await q.query<{ statut: string }>('SELECT statut FROM police WHERE id = $1', [d.policeId])).rows[0];
+  if (!p) throw nonTrouve('Police');
+  const per = await periode(q, d.policeId, d.date);
+  const suspension = (await q.query<{ suspension_le: string }>(
+    `SELECT suspension_le::text FROM mise_en_demeure WHERE police_id = $1 AND supprime_le IS NULL AND suspension_le <= $2
+        AND ((statut = 'EN_COURS' AND suspension_le <= current_date) OR (statut = 'LEVEE' AND levee_effet_le::date > $2)) ORDER BY suspension_le DESC LIMIT 1`,
+    [d.policeId, d.date])).rows[0];
+  const active = !!per && !['ANNULEE', 'PROPOSITION'].includes(p.statut) && !suspension;
+  controles.push({ code: 'POLICE_ACTIVE', libelle: 'Police active à la date', ok: active,
+    detail: !per ? 'Aucune période de garantie payée à cette date' : suspension ? `Police suspendue depuis le ${fr(suspension.suspension_le)} (non-paiement)` : !active ? `Police ${p.statut.toLowerCase()}` : undefined });
+  const pa = (await q.query<{ id: string; date_entree: string; date_sortie: string | null; qualite: string }>(
+    `SELECT id, date_entree::text, date_sortie::text, qualite FROM police_assure WHERE police_id = $1 AND tiers_id = $2 AND date_entree <= $3 AND (date_sortie IS NULL OR date_sortie > $3) ORDER BY date_entree DESC LIMIT 1`,
+    [d.policeId, d.tiersId, d.date])).rows[0];
+  controles.push({ code: 'VICTIME_COUVERTE', libelle: 'Victime couverte à la date', ok: !!pa, detail: pa ? undefined : 'La victime n\'est pas couverte par la police à cette date' });
+  let garanties: { id: string; type: string; libelle: string; carence_jours: number }[] = [];
+  if (pa) {
+    const pers = await personne(q, pa.id);
+    garanties = (await q.query<{ id: string; type: string; libelle: string; carence_jours: number }>(
+      'SELECT id, type, libelle, carence_jours FROM garantie WHERE formule_id = $1 AND type = ANY($2) AND supprime_le IS NULL', [pers.formule_id, d.typesGarantie])).rows;
+    controles.push({ code: 'GARANTIE_SOUSCRITE', libelle: 'Garantie souscrite', ok: garanties.length > 0, detail: garanties.length ? garanties.map(g => g.libelle).join(', ') : 'Aucune garantie de la formule ne répond à ce sinistre' });
+    if (d.typesGarantie.includes('DECES') && pa.qualite === 'ADHERENT') {
+      const c = await q.query(`SELECT 1 FROM consentement_assure WHERE police_assure_id = $1 AND type = 'GARANTIE_DECES' AND supprime_le IS NULL`, [pa.id]);
+      controles.push({ code: 'CONSENTEMENT_DECES', libelle: 'Consentement de l\'adhérent à la garantie décès (art. 193)', ok: !!c.rowCount, detail: c.rowCount ? undefined : 'Consentement non donné : garantie décès non accordée' });
+    }
+    const enCarence = garanties.filter(g => g.type !== 'FRAIS_SOINS' && g.carence_jours > 0 && d.date < ajouterJours(pers.date_entree, g.carence_jours));
+    controles.push({ code: 'CARENCE', libelle: 'Hors carence', ok: !enCarence.length, detail: enCarence.length ? enCarence.map(g => `${g.libelle} en carence jusqu'au ${fr(ajouterJours(pers.date_entree, g.carence_jours - 1))}`).join(' ; ') : undefined });
+  }
+  return { controles, garanties, policeAssureId: pa?.id ?? null, dateEntree: pa?.date_entree ?? null };
+}

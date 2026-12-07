@@ -7,6 +7,9 @@ import { Refus } from '../modules/auth/service.js';
 import {
   confirmerDeclaration, corbeilleSinistres, declarablesPar, declarerDecesErrone, deciderDoublon, deposerPieceSinistre, ficheSinistre, preparerDeclaration, verifierPiece,
 } from '../modules/sinistres/declaration.js';
+import {
+  calculerGarantie, contesterRejet, demanderExpertise, enregistrerConclusions, instructionDuDossier, proposerDecision, rattacherFactureExpertise, reevaluerProvision,
+} from '../modules/sinistres/instruction.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -55,6 +58,42 @@ export function routesSinistres(): Router {
     const { motif } = z.object({ motif: z.string().min(3).max(300) }).parse(req.body);
     await ecrire(req, q => declarerDecesErrone(q, req.acteur, uuid.parse(req.params.id), motif));
     res.status(204).end();
+  });
+  // § 10.4 : instruction, provision, expertise, calcul, décision
+  r.get('/sinistres/:id/instruction', droit('DECISION_SINISTRE', 'CONSULTER'), async (req, res) => { res.json(await instructionDuDossier(getPool(), req.acteur, uuid.parse(req.params.id))); });
+  r.post('/sinistres/:id/provision', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ montant: z.number().int().min(0), motif: z.string().min(3).max(300) }).parse(req.body);
+    res.json(await ecrire(req, q => reevaluerProvision(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/:id/expertises', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ expertTiersId: uuid, objet: z.string().min(3).max(300) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => demanderExpertise(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/expertises/:id/conclusions', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const { texte } = z.object({ texte: z.string().min(3).max(8000) }).parse(req.body);
+    await ecrire(req, q => enregistrerConclusions(q, req.acteur, uuid.parse(req.params.id), texte));
+    res.status(204).end();
+  });
+  r.post('/sinistres/expertises/:id/facture', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const { ficheImputationId } = z.object({ ficheImputationId: uuid }).parse(req.body);
+    await ecrire(req, q => rattacherFactureExpertise(q, req.acteur, uuid.parse(req.params.id), ficheImputationId));
+    res.status(204).end();
+  });
+  r.post('/sinistres/garanties/:id/calcul', droit('DECISION_SINISTRE', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ tauxIncapacite: z.number().gt(0).max(1).optional(), joursIncapacite: z.number().int().positive().max(3650).optional(), fraisReels: z.number().int().min(0).optional() }).parse(req.body);
+    res.json(await ecrire(req, q => calculerGarantie(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  r.post('/sinistres/:id/decision', droit('DECISION_SINISTRE', 'CREER'), async (req, res) => {
+    const d = z.object({ decision: z.enum(['ACCEPTE', 'REJETE']), motif: z.string().min(3).max(1000), clause: z.string().max(300).optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => proposerDecision(q, req.acteur, uuid.parse(req.params.id), d)));
+  });
+  // SIN-RG-025 : réclamation reçue au guichet contre un rejet
+  r.post('/sinistres/:id/reclamation', droit('RECLAMATIONS', 'CREER'), async (req, res) => {
+    const d = z.object({ description: z.string().min(5).max(2000), canal: z.enum(['APPLICATION', 'SMS', 'WHATSAPP', 'COURRIER']).optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, async q => {
+      const t = (await q.query<{ tiers_id: string }>('SELECT d.tiers_id FROM sinistre s JOIN declarant d ON d.id = s.declarant_id WHERE s.id = $1', [uuid.parse(req.params.id)])).rows[0];
+      return contesterRejet(q, req.acteur, { tiersId: t?.tiers_id ?? '', sinistreId: uuid.parse(req.params.id), ...d });
+    }));
   });
   return r;
 }

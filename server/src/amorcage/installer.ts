@@ -94,8 +94,8 @@ export async function installer(q: Executant, admin: CompteInitial, direction: C
 
   for (const d of DELEGATIONS) {
     for (const n of d.niveaux) for (const p of n.profils) {
-      await q.query('INSERT INTO delegation_validation (type_operation, niveau, profil_id, date_effet) VALUES ($1,$2,$3,$4)',
-        [d.type, n.niveau, profils.get(p), dateEffet]);
+      await q.query('INSERT INTO delegation_validation (type_operation, niveau, profil_id, seuil_min, date_effet) VALUES ($1,$2,$3,$4,$5)',
+        [d.type, n.niveau, profils.get(p), n.seuil ?? null, dateEffet]);
     }
   }
   for (const m of MODELES_NOTIFICATION) {

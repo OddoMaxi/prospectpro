@@ -29,6 +29,7 @@ import { Refus } from '../auth/service.js';
 import { confirmerAcceptation, demanderAcceptation } from '../documents/acceptation.js';
 import { deposerMotif, leverMotif } from '../droits/blocages.js';
 import { leverAlerte } from '../conformite/alertes.js';
+import { ouvrirInstruction } from './instruction.js';
 
 export type TypeSinistre = 'ACCIDENT_SOINS' | 'INCAPACITE_TEMPORAIRE' | 'INCAPACITE_PERMANENTE' | 'DECES_ACCIDENTEL' | 'FRAIS_FUNERAIRES' | 'URGENCE_HORS_RESEAU';
 export const LIBELLES_TYPE: Record<TypeSinistre, string> = {
@@ -36,7 +37,7 @@ export const LIBELLES_TYPE: Record<TypeSinistre, string> = {
   DECES_ACCIDENTEL: 'Décès accidentel', FRAIS_FUNERAIRES: 'Frais funéraires', URGENCE_HORS_RESEAU: 'Accident soigné en urgence hors réseau',
 };
 /** Garanties de la formule mises en jeu par chaque type de sinistre. */
-const GARANTIES_DU_TYPE: Record<TypeSinistre, string[]> = {
+export const GARANTIES_DU_TYPE: Record<TypeSinistre, string[]> = {
   ACCIDENT_SOINS: ['FRAIS_SOINS'], URGENCE_HORS_RESEAU: ['FRAIS_SOINS'], INCAPACITE_TEMPORAIRE: ['INCAPACITE_TEMPORAIRE'], INCAPACITE_PERMANENTE: ['INCAPACITE_PERMANENTE'],
   DECES_ACCIDENTEL: ['DECES'], FRAIS_FUNERAIRES: ['FRAIS_FUNERAIRES'],
 };
@@ -85,7 +86,7 @@ export async function declarablesPar(q: Executant, tiersId: string) {
 // ---------------------------------------------------------------- jours ouvrables (SIN-RG-010)
 
 /** Jours ouvrables (hors samedis, dimanches et jours fériés) écoulés après la date de départ, jusqu'à la date d'arrivée incluse. */
-async function joursOuvrables(q: Executant, depart: string, arrivee: string) {
+export async function joursOuvrables(q: Executant, depart: string, arrivee: string) {
   const feries = new Set((await q.query<{ d: string }>('SELECT date::text AS d FROM jour_ferie WHERE date > $1 AND date <= $2 AND supprime_le IS NULL', [depart, arrivee])).rows.map(r => r.d));
   let n = 0;
   for (let d = ajouterJours(depart, 1); d <= arrivee; d = ajouterJours(d, 1)) {
@@ -188,10 +189,11 @@ export async function confirmerDeclaration(q: Executant, acteur: Acteur, declara
   for (const x of garanties) await q.query('INSERT INTO sinistre_garantie (sinistre_id, garantie_id) VALUES ($1,$2)', [id, x.id]);
   await q.query(`UPDATE declaration_en_attente SET statut = 'CONFIRMEE', sinistre_id = $2 WHERE id = $1`, [declarationId, id]);
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'sinistre', objetId: id, apres: { numero, type: d.type, tardif, doublonProbable: proche?.id ?? null, assiste: de.assiste_par } });
+  const instruction = await ouvrirInstruction(q, id);
   if (estDeces(d.type)) await bloquerCarteDefunt(q, acteur, id, de.police_id, d.victimeId);
   await accuseReception(q, acteur, id);
   await publier(q, acteur, { type: 'SINISTRE_OUVERT', objet: { type: 'sinistre', id }, charge: { numero, type: d.type, police: de.police_id }, cleIdempotence: `sinistre:${id}:ouvert` });
-  return { sinistreId: id, numero, existant: false, tardif, doublonProbable: !!proche, piecesManquantes: pieces.map(x => x.libelle), gestionnaire: g?.nom ?? null };
+  return { sinistreId: id, numero, existant: false, tardif, doublonProbable: !!proche, piecesManquantes: pieces.map(x => x.libelle), gestionnaire: g?.nom ?? null, rejetPropose: instruction.rejetPropose, precoce: instruction.precoce, provision: instruction.provision };
 }
 
 // ---------------------------------------------------------------- décès (SIN-RG-006, CA-SIN-09, 10)
@@ -352,14 +354,17 @@ export async function ficheSinistre(q: Executant, sinistreId: string) {
 
 /** Corbeille des sinistres : dossiers par statut et par délai (gestionnaire). */
 export async function corbeilleSinistres(q: Executant, f: { statut?: string; type?: string; gestionnaireId?: string } = {}) {
-  return (await q.query(
+  const l = (await q.query<{ dossier_complet_le: string | null; statut: string } & Record<string, unknown>>(
     `SELECT s.id, s.numero, s.type, s.statut, s.date_evenement, s.declare_le, s.tardif, s.dossier_complet_le, s.provision_courante, s.doublon_probable_de IS NOT NULL AND s.doublon_decision IS NULL AS doublon,
-            (SELECT x.numero FROM sinistre x WHERE x.id = s.doublon_probable_de) AS doublon_de,
+            (SELECT x.numero FROM sinistre x WHERE x.id = s.doublon_probable_de) AS doublon_de, s.rejet_propose, s.precoce,
             (SELECT count(*)::int FROM piece_exigee pe WHERE pe.type_sinistre = s.type AND pe.supprime_le IS NULL) AS pieces_total,
             (SELECT count(DISTINCT pr.piece_exigee_id)::int FROM piece_recue pr WHERE pr.sinistre_id = s.id AND pr.supprime_le IS NULL AND pr.conforme IS DISTINCT FROM false) AS pieces_recues,
             p.numero AS police, trim(COALESCE(v.prenoms, '') || ' ' || v.nom) AS victime, (SELECT u.identifiant FROM utilisateur u WHERE u.id = s.gestionnaire_id) AS gestionnaire
        FROM sinistre s JOIN police p ON p.id = s.police_id JOIN tiers v ON v.id = s.victime_id
       WHERE ($1::text IS NULL OR s.statut = $1) AND ($2::uuid IS NULL OR s.gestionnaire_id = $2) AND ($3::text IS NULL OR s.type = $3) AND s.supprime_le IS NULL ORDER BY s.declare_le DESC LIMIT 300`, [f.statut ?? null, f.gestionnaireId ?? null, f.type ?? null])).rows;
+  // SIN-RG-024 : délai de décision en jours ouvrables depuis le dossier complet
+  const cible = await entier(q, 'SIN_DELAI_DECISION_JOURS');
+  return Promise.all(l.map(async x => ({ ...x, jours_decision: x.dossier_complet_le && ['DECLARE', 'INCOMPLET', 'EN_INSTRUCTION', 'EN_DECISION'].includes(x.statut) ? await joursOuvrables(q, new Date(x.dossier_complet_le).toISOString().slice(0, 10), aujourdhui()) : null, delai_cible: cible })));
 }
 
 /** Suivi de ses dossiers par le déclarant (espace). */

@@ -30,7 +30,7 @@ import { pecDeLaStructure, type Pec, type Professionnel } from './prisesEnCharge
 let moteur: MoteurChiffrement | null = null;
 /** Le moteur de chiffrement est fourni au démarrage (app.ts) et par les tests. */
 export function configurerCarnet(m: MoteurChiffrement) { moteur = m; }
-const chiffreur = () => { if (!moteur) throw new ErreurMetier('CHIFFREMENT_ABSENT', 'Chiffrement du carnet non configuré', 500); return moteur; };
+export const chiffreur = () => { if (!moteur) throw new ErreurMetier('CHIFFREMENT_ABSENT', 'Chiffrement du carnet non configuré', 500); return moteur; };
 const AAD = (id: string) => ({ table: 'carnet_entree', colonne: 'contenu', id });
 
 export type TypeEntree = 'CONSULTATION' | 'DIAGNOSTIC' | 'ANTECEDENT' | 'ALLERGIE' | 'TRAITEMENT' | 'ORDONNANCE' | 'BON_EXAMEN' | 'RESULTAT' | 'NOTE';

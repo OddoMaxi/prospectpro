@@ -160,7 +160,7 @@ export const INCOMPATIBILITES: [string, string, string][] = [
 ];
 
 /** Circuits de validation initiaux (ORG-RG-041). Les circuits des lots suivants sont ajoutés avec leurs modules. */
-export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: string[] }[] }[] = [
+export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: string[]; seuil?: number }[] }[] = [
   { type: 'ORGANISATION', niveaux: [{ niveau: 1, profils: ['ADMIN_GENERAL', 'DIRECTION_GENERALE'] }] },
   { type: 'ATTRIBUTION_PROFIL_PRIVILEGIE', niveaux: [{ niveau: 1, profils: ['ADMIN_GENERAL', 'DIRECTION_GENERALE'] }] },
   { type: 'PARAMETRAGE', niveaux: [{ niveau: 1, profils: ['COMITE_PARAMETRAGE'] }] },
@@ -192,6 +192,10 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
   { type: 'RETRAIT_AYANT_DROIT', niveaux: [{ niveau: 1, profils: ['GEST_PRODUCTION'] }] },
   { type: 'RESILIATION', niveaux: [{ niveau: 1, profils: ['GEST_PRODUCTION'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'PAIEMENT_RIST', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
+  // SIN-RG-024 : décision instruite par un gestionnaire, validée par un second gestionnaire ; au-delà des seuils, DAF puis Direction générale
+  { type: 'DECISION_SINISTRE', niveaux: [{ niveau: 1, profils: ['GEST_SINISTRES'] }, { niveau: 2, profils: ['DAF'], seuil: 10_000_000 }, { niveau: 3, profils: ['DIRECTION_GENERALE'], seuil: 50_000_000 }] },
+  // SIN-RG-021 : réévaluation d'une provision au-delà du seuil SIN_SEUIL_REEVALUATION_PROVISION
+  { type: 'REEVALUATION_PROVISION', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
 ];
 
 // ---------------------------------------------------------------- Règles légales (ARC-RG-003, annexe C)
@@ -293,6 +297,10 @@ export const PARAMETRES: P[] = [
   ['SIN_DELAI_DECISION_JOURS', 'Délai de décision d\'un sinistre (jours ouvrables)', 'SIN', 'DUREE', '30'],
   ['SIN_DELAI_PAIEMENT_JOURS', 'Délai de paiement d\'un sinistre (jours)', 'SIN', 'DUREE', '30'],
   ['SIN_FENETRE_DOUBLON_JOURS', 'Fenêtre de doublon d\'un accident (± jours)', 'SIN', 'DUREE', '1'],
+  ['SIN_PROVISION_FRAIS_SOINS', 'Provision d\'ouverture : frais de soins (GNF, dans la limite du plafond)', 'SIN', 'MONTANT', '1000000'],
+  ['SIN_PROVISION_JOURS_IT', 'Provision d\'ouverture : jours d\'incapacité temporaire', 'SIN', 'ENTIER', '30'],
+  ['SIN_PROVISION_TAUX_IP_POURCENT', 'Provision d\'ouverture : taux d\'incapacité permanente (%)', 'SIN', 'ENTIER', '10'],
+  ['SIN_PRECOCE_JOURS', 'Sinistre précoce : survenu moins de (jours) après l\'entrée de la victime au contrat', 'SIN', 'DUREE', '30'],
   ['SIN_RELANCE_PIECES_JOURS', 'Relance des pièces manquantes d\'un dossier de sinistre (tous les, jours)', 'SIN', 'DUREE', '7'],
   ['SIN_SEUIL_REEVALUATION_PROVISION', 'Seuil de réévaluation d\'une provision soumise à validation (GNF)', 'SIN', 'MONTANT', '5000000'],
   // Finances (chapitre 11)
@@ -367,6 +375,8 @@ export const MODELES_NOTIFICATION: { code: string; canal: string; contenu: strin
   { code: 'ACCUSE_SINISTRE', canal: 'SMS', contenu: 'Prospect Pro : votre déclaration est enregistrée sous le n° {{numero}}. {{manquantes}} Déposez vos pièces dans votre espace ou à votre bureau.' },
   { code: 'RELANCE_PIECES_SINISTRE', canal: 'SMS', contenu: 'Prospect Pro : dossier de sinistre {{numero}} incomplet. Pièces attendues : {{manquantes}}. Le délai de décision court à partir du dossier complet.' },
   { code: 'DECES_DECLARE', canal: 'SMS', contenu: 'Prospect Pro : le décès de {{defunt}} a été déclaré. Sa carte est suspendue à titre conservatoire ; les autres assurés du contrat restent couverts. En cas d\'erreur, contactez votre bureau.' },
+  { code: 'SINISTRE_REJETE', canal: 'SMS', contenu: 'Prospect Pro : votre dossier de sinistre {{numero}} n\'est pas pris en charge ({{motif}}). La lettre motivée est dans votre espace ; vous pouvez former une réclamation, réexaminée sous 15 jours ouvrables.' },
+  { code: 'SINISTRE_ACCEPTE', canal: 'SMS', contenu: 'Prospect Pro : votre dossier de sinistre {{numero}} est accepté pour {{montant}}. La proposition d\'indemnité vous sera adressée.' },
   { code: 'ACCEPTATION_DOCUMENT', canal: 'SMS', contenu: 'Prospect Pro : code {{code}} pour accepter « {{document}} » (réf. {{empreinte}}). Valable 5 minutes. Ne le communiquez qu\'à la personne qui vous assiste, après avoir lu le document.' },
 ];
 
@@ -659,6 +669,13 @@ export const PIECES_EXIGEES: { type: string; code: string; libelle: string; orig
 ];
 
 export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string }[] = [
+  {
+    code: 'LETTRE_REJET_SINISTRE', libelle: 'Lettre de rejet d\'un sinistre',
+    contenu: ['# Dossier de sinistre n° {{numero}} – décision de rejet', '{{declarant}}', 'Police n° {{police}} – victime : {{victime}} – {{type}} du {{date}}',
+      'Après instruction de votre dossier, nous ne pouvons pas donner une suite favorable à votre demande.', '## Motif', '{{motif}}', '## Clause du contrat', '{{clause}}',
+      '## Voies de recours', 'Vous pouvez former une réclamation dans votre espace, par SMS, WhatsApp ou à votre bureau : elle sera réexaminée sous 15 jours ouvrables par le service des réclamations. Vous conservez la faculté de saisir les juridictions compétentes.',
+      '---', 'Conakry, le {{date_document}}'].join('\n'),
+  },
   {
     code: 'DECLARATION_SINISTRE', libelle: 'Déclaration de sinistre',
     contenu: ['# Déclaration de sinistre', 'Police n° {{police}} – victime : **{{victime}}**', 'Nature : {{type}}', 'Date de l\'événement : {{date}} – lieu : {{lieu}}', '## Circonstances', '{{circonstances}}',
