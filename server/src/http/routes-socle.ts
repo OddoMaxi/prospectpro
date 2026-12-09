@@ -21,6 +21,9 @@ import { deposerMotif, leverMotif, MODULE_DU_PROFIL, referentielMotifs, vueMotif
 import { distributionsEnAnomalie, relancer } from '../moteurs/evenements.js';
 import { executerTraitement, TRAITEMENTS } from '../ordonnanceur.js';
 import { droit, ecrire } from './socle.js';
+import { TABLEAUX_DE_BORD, tableauDeBord } from '../modules/pilotage/tableauxDeBord.js';
+import { journaliser } from '../moteurs/audit.js';
+import { classeur } from '../moteurs/tableur.js';
 
 const uuid = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -54,6 +57,28 @@ export function routesSocle(): Router {
   const r = Router();
 
   // ---------------------------------------------------------------- Accueil (CX-03) : corbeilles et alertes selon les droits
+  // § 14.2 : tableaux de bord accessibles selon les droits TABLEAU_BORD_* ; la dématérialisation à tout titulaire d'un tableau
+  const tableauxAccessibles = async (uid: string) => {
+    const f = new Set((await droitsEffectifs(getPool(), uid)).filter(d => d.action === 'CONSULTER').map(d => d.fonction));
+    const codes = Object.entries(TABLEAUX_DE_BORD).filter(([, t]) => t.fonction !== '*' && f.has(t.fonction)).map(([c]) => c);
+    return codes.length ? [...codes, 'DEMATERIALISATION'] : [];
+  };
+  r.get('/tableaux-de-bord', async (req, res) => {
+    res.json((await tableauxAccessibles(req.acteur.utilisateurId!)).map(code => ({ code, titre: TABLEAUX_DE_BORD[code]!.titre })));
+  });
+  r.get('/tableaux-de-bord/:code', async (req, res) => {
+    const code = String(req.params.code);
+    if (!(await tableauxAccessibles(req.acteur.utilisateurId!)).includes(code)) throw new ErreurMetier('INTERDIT', 'Tableau de bord non autorisé pour vos profils', 403);
+    const f = z.object({ du: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), au: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), format: z.enum(['json', 'xlsx']).default('json') }).parse(req.query);
+    const t = await tableauDeBord(getPool(), code, f);
+    if (f.format === 'json') { res.json(t); return; }
+    await journaliser(getPool(), { ...req.acteur.trace(), action: 'EXPORT', objetType: 'tableau_de_bord', objetId: null, apres: { code, du: t.du, au: t.au } });
+    const periode = `Du ${t.du.split('-').reverse().join('/')} au ${t.au.split('-').reverse().join('/')}`;
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(`tableau-de-bord-${code.toLowerCase()}-${t.au}.xlsx`).send(classeur([
+      { nom: 'Indicateurs', titre: [`Tableau de bord – ${t.titre}`, periode], entetes: ['Indicateur', 'Valeur', 'Unité', 'Précision'], lignes: t.indicateurs.map(i => [i.libelle, i.valeur, i.unite ?? null, i.aide ?? null]) },
+      ...t.tableaux.map((x, i) => ({ nom: `${i + 1} ${x.titre}`, titre: [x.titre, periode], entetes: x.colonnes.map(c => c.libelle), lignes: x.lignes.map(l => x.colonnes.map(c => l[c.cle] ?? null)) })),
+    ]));
+  });
   r.get('/accueil', async (req, res) => {
     const uid = req.acteur.utilisateurId!;
     const droits = new Set((await droitsEffectifs(getPool(), uid)).map(d => `${d.fonction}:${d.action}`));

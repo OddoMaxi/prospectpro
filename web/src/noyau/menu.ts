@@ -91,4 +91,16 @@ export const MENU: Rubrique[] = [
       { libelle: 'Alertes', chemin: '/conformite/alertes', droit: 'ALERTES_CONFORMITE:CONSULTER' },
     ],
   },
+  {
+    // § 14.2 : un tableau de bord par département ; la dématérialisation s'ouvre depuis chacun
+    rubrique: 'Pilotage', entrees: [
+      { libelle: 'Direction générale', chemin: '/pilotage/DG', droit: 'TABLEAU_BORD_DG:CONSULTER' },
+      { libelle: 'Commercial', chemin: '/pilotage/COMMERCIAL', droit: 'TABLEAU_BORD_COMMERCIAL:CONSULTER' },
+      { libelle: 'Production', chemin: '/pilotage/PRODUCTION', droit: 'TABLEAU_BORD_PRODUCTION:CONSULTER' },
+      { libelle: 'Santé', chemin: '/pilotage/SANTE', droit: 'TABLEAU_BORD_SANTE:CONSULTER' },
+      { libelle: 'Sinistres', chemin: '/pilotage/SINISTRES', droit: 'TABLEAU_BORD_SINISTRES:CONSULTER' },
+      { libelle: 'Finances', chemin: '/pilotage/FINANCES', droit: 'TABLEAU_BORD_FINANCES:CONSULTER' },
+      { libelle: 'Conformité', chemin: '/pilotage/CONFORMITE', droit: 'TABLEAU_BORD_CONFORMITE:CONSULTER' },
+    ],
+  },
 ];

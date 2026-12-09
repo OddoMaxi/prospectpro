@@ -31,6 +31,7 @@ import { PageFichesImputation } from './pages/comptabilite/Saisie';
 import { PageEditions, PageInterrogation, PageSchemas } from './pages/comptabilite/Etats';
 import { PageClotures, PageDeclarations } from './pages/comptabilite/Cloture';
 import { PageEtatsBcrg } from './pages/comptabilite/EtatsBcrg';
+import { PageTableauxDeBord } from './pages/pilotage/TableauxDeBord';
 import { PageFacturesAchat } from './pages/comptabilite/Achats';
 import { PageRapprochement } from './pages/finances/Rapprochement';
 import { SouscriptionEnLigne } from './enligne/SouscriptionEnLigne';
@@ -120,6 +121,8 @@ export function App() {
         <Route path="comptabilite/immobilisations/:id" element={<Protege droit="IMMOBILISATION:CONSULTER"><PageFicheImmobilisation /></Protege>} />
         <Route path="comptabilite/declarations" element={<Protege droit="DECLARATION_TAXE:CONSULTER"><PageDeclarations /></Protege>} />
         <Route path="comptabilite/clotures" element={<Protege droit="ECRITURE_MANUELLE:CONSULTER"><PageClotures /></Protege>} />
+        <Route path="pilotage" element={<PageTableauxDeBord />} />
+        <Route path="pilotage/:code" element={<PageTableauxDeBord />} />
         <Route path="comptabilite/etats-bcrg" element={<Protege droit="ETATS_REGLEMENTAIRES:CONSULTER"><PageEtatsBcrg /></Protege>} />
         <Route path="comptabilite/editions" element={<Protege droit="JOURNAUX_TIERS:CONSULTER"><PageEditions /></Protege>} />
         <Route path="*" element={<Page titre="Page introuvable"><Message>Cette adresse ne correspond à aucun écran.</Message></Page>} />
