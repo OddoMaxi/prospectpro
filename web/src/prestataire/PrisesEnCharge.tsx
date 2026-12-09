@@ -106,7 +106,7 @@ export function PageVerification() {
           </div>
           {!v.valide ? <Message type="erreur" titre="Prise en charge refusée">{v.motif}</Message> : <>
             <p className="doux">Comparez la photo affichée (issue du serveur) avec la personne présente.</p>
-            {v.cumul && <Message type="attention" titre="Cumul de contrats">assuré aussi couvert par {v.autresContrats.join(', ')} : les frais de soins ne sont payés qu'une fois (SAN-RG-093).</Message>}
+            {v.cumul && <Message type="attention" titre="Cumul de contrats">assuré aussi couvert par {v.autresContrats.join(', ')}. Les frais de soins ne sont payés qu'une fois : le contrat collectif d'abord, l'autre en complément, dans la limite des frais réels. La répartition s'affiche sur chaque acte (SAN-RG-093).</Message>}
             <table className="tableau"><thead><tr><th>Garantie</th><th className="nombre">Solde</th><th>Actes</th><th>Carence</th></tr></thead><tbody>
               {personne && <tr><td><b>Plafond annuel</b></td><td className="nombre">{personne.disponible === null ? '—' : montant(personne.disponible)}</td><td>{personne.actesMax ? `${personne.actes} / ${personne.actesMax}` : personne.actes}</td><td /></tr>}
               {ouverts.map(s => { const c = v.carences.find(x => x.garantie === s.garantie); return (

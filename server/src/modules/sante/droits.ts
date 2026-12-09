@@ -30,18 +30,21 @@ export interface LigneEvaluee {
   partCompagnie: number; ticketModerateur: number; partNonCouverte: number;
 }
 interface Garantie { id: string; code: string; libelle: string; type: string; plafond: string | null; nombre_actes: number | null; taux_prise_en_charge: string; carence_jours: number; accord_prealable: boolean; seuil_accord_prealable: string | null; familles_actes: string[] | null }
-interface Personne { police_assure_id: string; police_id: string; police_statut: string; formule_id: string; produit_id: string; date_entree: string; date_sortie: string | null; tiers_id: string; principal_id: string; plafond_personne: string; plafond_famille: string | null; actes_annuel: number | null }
+interface Personne { police_assure_id: string; police_id: string; police_numero: string; collectif: boolean; police_statut: string; formule_id: string; produit_id: string; date_entree: string; date_sortie: string | null; tiers_id: string; principal_id: string; plafond_personne: string; plafond_famille: string | null; actes_annuel: number | null }
 
 export interface Evaluation {
   ouvert: boolean; motif: string | null; policeAssureId: string; periodeId: string | null; date: string;
   lignes: LigneEvaluee[]; totaux: { montant: number; partCompagnie: number; ticketModerateur: number; partNonCouverte: number };
   accordPrealableRequis: boolean; soldes: Solde[];
+  /** SAN-RG-093 : personne couverte par plusieurs contrats actifs ; part de chacun, collectif d'abord. */
+  cumul: Contribution[] | null;
 }
+export interface Contribution { policeAssureId: string; police: string; collectif: boolean; partCompagnie: number }
 export interface Solde { niveau: 'GARANTIE' | 'PERSONNE' | 'FAMILLE'; garantie: string | null; plafond: number | null; consomme: number; reserve: number; disponible: number | null; actesMax: number | null; actes: number }
 
 async function personne(q: Executant, policeAssureId: string): Promise<Personne> {
   const r = (await q.query<Personne>(
-    `SELECT pa.id AS police_assure_id, p.id AS police_id, p.statut AS police_statut, f.id AS formule_id, p.produit_id, pa.date_entree::text, pa.date_sortie::text, pa.tiers_id,
+    `SELECT pa.id AS police_assure_id, p.id AS police_id, p.numero AS police_numero, p.contrat_collectif AS collectif, p.statut AS police_statut, f.id AS formule_id, p.produit_id, pa.date_entree::text, pa.date_sortie::text, pa.tiers_id,
             -- Famille : le foyer de l'assuré principal, ou celui de l'adhérent d'un contrat collectif
             COALESCE((SELECT x.id FROM police_assure x WHERE x.adhesion_id = pa.adhesion_id AND x.qualite = 'ADHERENT' LIMIT 1),
                      (SELECT x.id FROM police_assure x WHERE x.police_id = p.id AND x.qualite = 'ASSURE_PRINCIPAL' ORDER BY x.date_entree LIMIT 1)) AS principal_id,
@@ -74,12 +77,78 @@ function garantieDe(garanties: Garantie[], famille: string): Garantie | null {
   return soins.find(g => g.familles_actes?.includes(famille)) ?? soins.find(g => !g.familles_actes?.length) ?? null;
 }
 
-/** Évaluation des droits avant l'acte (réponse au prestataire), sans rien réserver. */
-export async function evaluerDroits(q: Executant, d: { policeAssureId: string; date?: string; accident?: boolean; dejaDecompte?: boolean; lignes: LigneDemandee[] }): Promise<Evaluation> {
+type Demande = { policeAssureId: string; date?: string; accident?: boolean; dejaDecompte?: boolean; lignes: LigneDemandee[] };
+
+/** Évaluations par contrat d'une évaluation en cumul (réservées chacune sur leurs propres compteurs). */
+const parContrat = new WeakMap<Evaluation, Evaluation[]>();
+
+const sommeLignes = (lignes: LigneEvaluee[], k: 'montant' | 'partCompagnie' | 'ticketModerateur' | 'partNonCouverte') => lignes.reduce((s, x) => s + x[k], 0);
+
+/**
+ * Évaluation des droits avant l'acte (réponse au prestataire), sans rien réserver.
+ *
+ * SAN-RG-093 : si la personne est couverte par d'autres contrats actifs, le moteur le signale et répartit les frais de
+ * soins : le contrat collectif intervient en premier, le contrat individuel ou familial en complément, et le total payé
+ * ne dépasse jamais les frais réels (CA-SAN-28). Chaque contrat décompte ses propres plafonds et nombres d'actes.
+ */
+export async function evaluerDroits(q: Executant, d: Demande): Promise<Evaluation> {
   const date = d.date ?? aujourdhui();
-  const pers = await personne(q, d.policeAssureId);
+  const carte = await personne(q, d.policeAssureId);
+  const autres = (await q.query<{ id: string }>(
+    `SELECT pa.id FROM police_assure pa JOIN police p ON p.id = pa.police_id
+      WHERE pa.tiers_id = $1 AND pa.id <> $2 AND p.id <> $3 AND p.statut = 'ACTIVE' AND p.supprime_le IS NULL
+        AND pa.date_entree <= $4 AND (pa.date_sortie IS NULL OR pa.date_sortie > $4)`, [carte.tiers_id, carte.police_assure_id, carte.police_id, date])).rows;
+  const seul = await evaluerContrat(q, { ...d, date }, carte);
+  if (!autres.length) return seul;
+
+  // Ordre d'intervention : contrats collectifs d'abord ; à rang égal, celui de la carte présentée
+  const contrats = [{ pers: carte, e: seul }];
+  for (const a of autres) { const pers = await personne(q, a.id); contrats.push({ pers, e: await evaluerContrat(q, { ...d, date }, pers) }); }
+  contrats.sort((x, y) => Number(y.pers.collectif) - Number(x.pers.collectif) || Number(y.pers === carte) - Number(x.pers === carte));
+  const avecLignes = contrats.filter(c => c.e.lignes.length);
+  if (!avecLignes.length) return { ...seul, cumul: contrats.map(c => contribution(c.pers, 0)) };
+
+  // Répartition ligne par ligne : chaque contrat paie sa part, dans la limite de ce qui reste des frais réels
+  const lignes: LigneEvaluee[] = d.lignes.map((_, i) => {
+    let paye = 0, base: LigneEvaluee | null = null, accord = false;
+    const montant = avecLignes[0]!.e.lignes[i]!.montant;
+    for (const c of contrats) {
+      const l = c.e.lignes[i];
+      if (!l) continue;
+      const part = c.e.ouvert && l.couvert ? Math.min(l.partCompagnie, montant - paye) : 0;
+      if (part > 0) { base ??= l; accord ||= l.accordPrealable; }
+      l.partCompagnie = part; l.couvert = part > 0;
+      paye += part;
+    }
+    const ref = base ?? avecLignes[0]!.e.lignes[i]!;
+    const nonCouverte = Math.max(0, Math.min(ref.partNonCouverte, montant - paye));
+    const complements = contrats.filter(c => (c.e.lignes[i]?.partCompagnie ?? 0) > 0);
+    const motif = complements.length > 1
+      ? `Cumul de contrats : ${complements.map(c => `${c.pers.police_numero} ${gnf(c.e.lignes[i]!.partCompagnie)}`).join(', puis ')}`
+      : ref.motif;
+    return { ...ref, partCompagnie: paye, ticketModerateur: montant - paye - nonCouverte, partNonCouverte: nonCouverte, couvert: paye > 0, accordPrealable: accord, motif };
+  });
+  for (const c of contrats) {
+    c.e.totaux = { montant: sommeLignes(c.e.lignes, 'montant'), partCompagnie: sommeLignes(c.e.lignes, 'partCompagnie'), ticketModerateur: 0, partNonCouverte: 0 };
+    c.e.ouvert = c.e.lignes.some(l => l.couvert);
+  }
+  const ouvert = lignes.some(l => l.couvert);
+  const e: Evaluation = {
+    ...seul, ouvert, motif: ouvert ? null : (seul.motif ?? lignes[0]?.motif ?? 'Aucune ligne couverte'), lignes,
+    totaux: { montant: sommeLignes(lignes, 'montant'), partCompagnie: sommeLignes(lignes, 'partCompagnie'), ticketModerateur: sommeLignes(lignes, 'ticketModerateur'), partNonCouverte: sommeLignes(lignes, 'partNonCouverte') },
+    accordPrealableRequis: lignes.some(l => l.accordPrealable),
+    cumul: contrats.map(c => contribution(c.pers, c.e.totaux.partCompagnie)),
+  };
+  parContrat.set(e, contrats.filter(c => c.e.ouvert).map(c => c.e));
+  return e;
+}
+
+const contribution = (p: Personne, partCompagnie: number): Contribution => ({ policeAssureId: p.police_assure_id, police: p.police_numero, collectif: p.collectif, partCompagnie });
+
+async function evaluerContrat(q: Executant, d: Demande & { date: string }, pers: Personne): Promise<Evaluation> {
+  const date = d.date;
   const per = await periode(q, pers.police_id, date);
-  const vide = (motif: string): Evaluation => ({ ouvert: false, motif, policeAssureId: pers.police_assure_id, periodeId: per?.id ?? null, date, lignes: [], totaux: { montant: 0, partCompagnie: 0, ticketModerateur: 0, partNonCouverte: 0 }, accordPrealableRequis: false, soldes: [] });
+  const vide = (motif: string): Evaluation => ({ ouvert: false, motif, policeAssureId: pers.police_assure_id, periodeId: per?.id ?? null, date, lignes: [], totaux: { montant: 0, partCompagnie: 0, ticketModerateur: 0, partNonCouverte: 0 }, accordPrealableRequis: false, soldes: [], cumul: null });
   // Droits ouverts à la date de l'acte (CA-SAN-01)
   if (pers.police_statut !== 'ACTIVE') return vide(MOTIFS_POLICE[pers.police_statut] ?? 'Police non active');
   if (pers.date_sortie && pers.date_sortie <= date) return vide('Personne sortie du contrat');
@@ -156,7 +225,7 @@ export async function evaluerDroits(q: Executant, d: { policeAssureId: string; d
   return {
     ouvert, motif: ouvert ? null : lignes[0]?.motif ?? 'Aucune ligne couverte', policeAssureId: pers.police_assure_id, periodeId: per.id, date, lignes,
     totaux: { montant: somme('montant'), partCompagnie: somme('partCompagnie'), ticketModerateur: somme('ticketModerateur'), partNonCouverte: somme('partNonCouverte') },
-    accordPrealableRequis: lignes.some(x => x.accordPrealable), soldes: await soldesDe(q, pers, per.id, garanties),
+    accordPrealableRequis: lignes.some(x => x.accordPrealable), soldes: await soldesDe(q, pers, per.id, garanties), cumul: null,
   };
 }
 
@@ -186,7 +255,18 @@ export async function soldes(q: Executant, policeAssureId: string, date = aujour
 
 // ---------------------------------------------------------------- compteurs (SAN-RG-020)
 
-export interface Reservation { periodeId: string; mouvements: { compteurId: string; montant: number; actes: number }[] }
+/** Réservation sur les compteurs d'un contrat ; en cumul, celles des contrats complémentaires suivent, dans l'ordre d'intervention. */
+export interface Reservation { periodeId: string; mouvements: { compteurId: string; montant: number; actes: number }[]; police?: string; complements?: Reservation[] }
+
+const reserveDe = (r: Reservation) => r.mouvements[0]?.montant ?? 0;
+
+/** Montant réel réparti entre les contrats dans l'ordre d'intervention (le premier absorbe en premier). */
+function ventiler(r: Reservation, montantReel?: number): [Reservation, number | undefined][] {
+  const toutes = [r, ...(r.complements ?? [])];
+  if (montantReel === undefined || !r.complements?.length) return toutes.map(x => [x, montantReel]);
+  let reste = montantReel;
+  return toutes.map(x => { const m = Math.max(0, Math.min(reserveDe(x), reste)); reste -= m; return [x, m]; });
+}
 
 /** Compteur de la période, créé au besoin avec son plafond, verrouillé. */
 async function compteur(q: Executant, d: { policeAssureId: string; periodeId: string; niveau: 'GARANTIE' | 'PERSONNE' | 'FAMILLE'; garantieId: string | null; plafond: number | null; actesMax: number | null }) {
@@ -204,7 +284,16 @@ async function compteur(q: Executant, d: { policeAssureId: string; periodeId: st
  * et par garantie (sauf consultation de contrôle). La contrainte en base garantit le plafond même en cas de concurrence.
  */
 export async function reserver(q: Executant, acteur: Acteur, e: Evaluation, options: { decompterActe?: boolean } = {}): Promise<Reservation> {
-  if (!e.ouvert || !e.periodeId) throw new ErreurMetier('DROITS_FERMES', e.motif ?? 'Droits non ouverts', 422);
+  if (!e.ouvert) throw new ErreurMetier('DROITS_FERMES', e.motif ?? 'Droits non ouverts', 422);
+  const sous = parContrat.get(e);
+  if (sous) {
+    // SAN-RG-093 : chaque contrat qui paie réserve sa part sur ses propres compteurs
+    const faites: Reservation[] = [];
+    for (const x of sous) faites.push(await reserver(q, acteur, x, options));
+    const [premiere, ...suivantes] = faites;
+    return { ...premiere!, ...(suivantes.length ? { complements: suivantes } : {}) };
+  }
+  if (!e.periodeId) throw new ErreurMetier('DROITS_FERMES', e.motif ?? 'Droits non ouverts', 422);
   const pers = await personne(q, e.policeAssureId);
   const decompte = options.decompterActe !== false ? 1 : 0;
   const couvertes = e.lignes.filter(l => l.couvert);
@@ -225,32 +314,38 @@ export async function reserver(q: Executant, acteur: Acteur, e: Evaluation, opti
     throw x;
   }
   await journaliser(q, { ...acteur.trace(), action: 'MODIFICATION', objetType: 'compteur_garantie', objetId: mouvements[0]!.compteurId, apres: { reservation: total, actes: decompte } });
-  return { periodeId: e.periodeId, mouvements };
+  return { periodeId: e.periodeId, mouvements, police: pers.police_numero };
 }
 
 /** Consommation à la validation de la prestation : réservé → consommé (montant réel au plus égal au réservé). */
 export async function consommer(q: Executant, r: Reservation, montantReel?: number) {
-  const total = r.mouvements[0]?.montant ?? 0;
-  const ratio = montantReel === undefined || total === 0 ? 1 : Math.min(1, montantReel / total);
-  for (const m of r.mouvements) {
-    const conso = Math.round(m.montant * ratio);
-    await q.query(`UPDATE compteur_garantie SET montant_reserve = montant_reserve - $2, montant_consomme = montant_consomme + $3, actes_reserves = actes_reserves - $4, actes_consommes = actes_consommes + $4 WHERE id = $1`,
-      [m.compteurId, m.montant, conso, m.actes]);
+  for (const [x, m] of ventiler(r, montantReel)) {
+    const total = reserveDe(x);
+    const ratio = m === undefined || total === 0 ? 1 : Math.min(1, m / total);
+    for (const mv of x.mouvements) {
+      const conso = Math.round(mv.montant * ratio);
+      await q.query(`UPDATE compteur_garantie SET montant_reserve = montant_reserve - $2, montant_consomme = montant_consomme + $3, actes_reserves = actes_reserves - $4, actes_consommes = actes_consommes + $4 WHERE id = $1`,
+        [mv.compteurId, mv.montant, conso, mv.actes]);
+    }
   }
 }
 
 /** Libération à l'annulation de la prise en charge. */
 export async function liberer(q: Executant, r: Reservation) {
-  for (const m of r.mouvements) await q.query('UPDATE compteur_garantie SET montant_reserve = montant_reserve - $2, actes_reserves = actes_reserves - $3 WHERE id = $1', [m.compteurId, m.montant, m.actes]);
+  for (const [x] of ventiler(r)) {
+    for (const mv of x.mouvements) await q.query('UPDATE compteur_garantie SET montant_reserve = montant_reserve - $2, actes_reserves = actes_reserves - $3 WHERE id = $1', [mv.compteurId, mv.montant, mv.actes]);
+  }
 }
 
 /** Facture rejetée après validation de la prestation : le consommé est rendu aux compteurs (même calcul que consommer). */
 export async function restituer(q: Executant, r: Reservation, montantReel?: number) {
-  const total = r.mouvements[0]?.montant ?? 0;
-  const ratio = montantReel === undefined || total === 0 ? 1 : Math.min(1, montantReel / total);
-  for (const m of r.mouvements) {
-    await q.query('UPDATE compteur_garantie SET montant_consomme = montant_consomme - $2, actes_consommes = actes_consommes - $3 WHERE id = $1',
-      [m.compteurId, Math.round(m.montant * ratio), m.actes]);
+  for (const [x, m] of ventiler(r, montantReel)) {
+    const total = reserveDe(x);
+    const ratio = m === undefined || total === 0 ? 1 : Math.min(1, m / total);
+    for (const mv of x.mouvements) {
+      await q.query('UPDATE compteur_garantie SET montant_consomme = montant_consomme - $2, actes_consommes = actes_consommes - $3 WHERE id = $1',
+        [mv.compteurId, Math.round(mv.montant * ratio), mv.actes]);
+    }
   }
 }
 

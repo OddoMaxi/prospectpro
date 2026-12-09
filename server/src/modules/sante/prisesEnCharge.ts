@@ -356,7 +356,7 @@ export async function ajouterActe(q: Executant, acteur: Acteur, pecId: string, d
   return { ...a, accordPrealable: accordRequis, evaluation: resume(e) };
 }
 
-const resume = (e: Evaluation) => ({ totaux: e.totaux, motif: e.lignes[0]?.motif ?? null });
+const resume = (e: Evaluation) => ({ totaux: e.totaux, motif: e.lignes[0]?.motif ?? null, cumul: e.cumul });
 
 async function inserer(q: Executant, acteur: Acteur, pec: Pec, pro: Professionnel, d: {
   acteCode: string; garantieId: string; montant: number; parts: [number, number, number]; statut: string; motif: string | null; reservation?: Reservation; controle?: boolean; urgent: boolean; bonId?: string;
