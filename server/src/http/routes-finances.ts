@@ -8,6 +8,7 @@ import { calculerFactureAchat, listerFacturesAchat, modelesAchat, ordonnerPaieme
 import { annulerRapprochement, comptabiliserOperationBanque, editerEtat, etatRapprochement, importerReleve, lireReleve, rapprocher, rapprocherAutomatiquement, releve } from '../modules/finances/rapprochement.js';
 import { categories, completerBien, etatFiscal, ficheBien, proposerSortie, registre } from '../modules/finances/immobilisations.js';
 import { soldesTresorerie } from '../modules/finances/tresorerie.js';
+import { demanderClotureExercice, ficheExercice, listerIbnr, proposerIbnr, sinistresNonDeclares, trianglesCsv, trianglesDeveloppement } from '../modules/finances/exercice.js';
 import { controlerCollectif } from '../modules/commercial/comptesProduction.js';
 import { droit, ecrire } from './socle.js';
 
@@ -56,6 +57,24 @@ export function routesFinances(): Router {
   });
   r.post('/periodes/:mois/cloture', droit('ECRITURE_MANUELLE', 'VALIDER'), async (req, res) => {
     res.json(await ecrire(req, q => cloturerPeriode(q, req.acteur, mois.parse(req.params.mois))));
+  });
+  // FIN-RG-064, 066 : clôture définitive de l'exercice et à-nouveaux
+  r.get('/exercices/:code/cloture', droit('ECRITURE_MANUELLE', 'CONSULTER'), async (req, res) => { res.json(await ficheExercice(getPool(), z.string().regex(/^\d{4}$/).parse(req.params.code))); });
+  r.post('/exercices/:code/cloture', droit('ECRITURE_MANUELLE', 'VALIDER'), async (req, res) => {
+    res.status(201).json(await ecrire(req, q => demanderClotureExercice(q, req.acteur, z.string().regex(/^\d{4}$/).parse(req.params.code))));
+  });
+  // FIN-RG-062 : sinistres survenus non déclarés (forfait ou actuaire), triangles de développement
+  r.get('/provisions/ibnr', droit('ECRITURE_MANUELLE', 'CONSULTER'), async (req, res) => {
+    const { date: arrete } = z.object({ date: date.optional() }).parse(req.query);
+    const calcul = await sinistresNonDeclares(getPool(), arrete ?? new Date().toISOString().slice(0, 10)).catch((e: { code?: string; message: string }) => ({ erreur: e.message, code: e.code }));
+    res.json({ calcul, montants: await listerIbnr(getPool()) });
+  });
+  r.post('/provisions/ibnr', droit('ECRITURE_MANUELLE', 'CREER'), async (req, res) => {
+    const d = z.object({ dateArrete: date, montant: z.number().int().nonnegative(), rapportDocumentId: uuid, motif: z.string().min(1).max(300) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => proposerIbnr(q, req.acteur, d)));
+  });
+  r.get('/provisions/triangles.csv', droit('ECRITURE_MANUELLE', 'CONSULTER'), async (_req, res) => {
+    res.type('text/csv; charset=utf-8').attachment('triangles-developpement.csv').send('\ufeff' + trianglesCsv(await trianglesDeveloppement(getPool())));
   });
   r.get('/comptabilite/codes-taxes', droit('DECLARATION_TAXE', 'CONSULTER'), async (_req, res) => {
     res.json((await getPool().query(

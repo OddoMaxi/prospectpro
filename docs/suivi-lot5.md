@@ -1,0 +1,18 @@
+# Prospect Pro – Suivi de réalisation du lot 5 (pilotage et clôture)
+
+Périmètre (CDC V1.4, chapitres 11, 12 et 14) : clôture annuelle et à-nouveaux, états et éditions, états BCRG, tableaux de bord, conformité avancée, recette. Critères CA-FIN-22 à 29 (immobilisations, déjà réalisés au sous-lot 2.6) ; CA-CONF-01 à 04. Restent à couvrir au titre du chapitre 11 : CA-FIN-06 (sinistres non déclarés), 21, 34.
+
+## Découpage
+
+| Sous-lot | Contenu | État |
+|---|---|---|
+| 5.1 Clôture annuelle et sinistres non déclarés | Clôture définitive de l'exercice (FIN-RG-064) : contrôles préalables (toutes les périodes clôturées, aucun brouillard, exercice antérieur clos), demandée par le comptable, validée par la DAF ; exercice verrouillé (toute opération datée de l'exercice clos passe au premier jour ouvert suivant) ; exercice suivant ouvert au besoin (deux au plus, CA-FIN-34). À-nouveaux au premier jour de l'exercice suivant, journal AN (FIN-RG-066) : option de chaque compte (AUCUN pour la gestion, SOLDE, DETAIL) ; comptes de tiers repris par auxiliaire, une ligne par écriture non lettrée à la clôture (lettrage absent, partiel, défait ou fait avec une écriture postérieure), avec sa pièce et son échéance ; résultat porté au compte 1301 « résultat en instance d'affectation » ; bilan d'ouverture égal au bilan de clôture (CA-FIN-21) ; état de clôture PDF joint à la pièce. Sinistres survenus non déclarés (FIN-RG-062) : forfait en pourcentage des primes acquises (prime nette de chaque période au prorata des jours courus dans l'exercice) ou des sinistres de l'exercice, ajouté à la provision pour sinistres à payer de chaque clôture mensuelle et à son état justificatif (CA-FIN-06) ; au-delà de 3 exercices clôturés, montant de l'actuaire sur rapport joint, validé par le chef comptable ; triangles de développement exportés en CSV (santé et sinistres, cumulés par année de survenance). Écran FI-11 : ligne des sinistres non déclarés, carte de clôture de l'exercice, montant de l'actuaire, triangles | Fait (CA-FIN-06, 21, 34) |
+| 5.2 États et éditions | Brouillard, journaux, grands livres et balances (comparatif N-1, balance âgée), échéancier, extraits de compte, mention « provisoire », exports PDF et Excel (FIN-RG-120), fichier des écritures (FIN-RG-133) | À faire |
+| 5.3 États BCRG | Table de correspondance, bilan et compte de résultat, primes, sinistres et provisions par branche, intermédiaires, provisions techniques ; détail jusqu'aux écritures (ETA-RG-001, 002) ; rapport trimestriel au souscripteur d'un collectif (ETA-RG-003) | À faire |
+| 5.4 Tableaux de bord | Indicateurs par département (§ 14.2) et de dématérialisation | À faire |
+| 5.5 Conformité avancée | Vigilance, criblage des sanctions, déclarations de soupçon, alertes, consentements et droits des personnes, conservation et purge (CONF-RG-001 à 008 ; CA-CONF-01 à 04) | À faire |
+| 5.6 Recette | Parcours de bout en bout, critères d'acceptation | À faire |
+
+## Écarts et points à valider
+
+- 5.1 : compte 1301 « résultat en instance d'affectation » ajouté au plan proposé (le numéro 130 se confond avec 13 une fois complété à 8 chiffres), à confirmer par le chef comptable ; paramètre FIN_COMPTE_RESULTAT_INSTANCE. Taux du forfait des sinistres non déclarés (SIN_IBNR_TAUX) à 0 par défaut : à fixer par la Direction (le CDC cite 3 % à titre fictif) ; assiette SIN_IBNR_BASE (primes acquises par défaut). La clôture définitive est validée par la DAF (le CDC ne nomme pas le valideur). Les primes acquises sont calculées sur les périodes de garantie des polices, hors polices annulées ; les ristournes et annulations partielles postérieures ne sont pas déduites.

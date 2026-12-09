@@ -178,6 +178,9 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
   { type: 'RESTITUTION_COMPTE_PRODUCTION', niveaux: [{ niveau: 1, profils: ['RESP_COMMERCIAL'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'MOUVEMENT_PORTEFEUILLE', niveaux: [{ niveau: 1, profils: ['RESP_COMMERCIAL'] }] },
   { type: 'ECRITURE_MANUELLE', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }, { niveau: 2, profils: ['DAF'] }] },
+  // FIN-RG-064 : clôture définitive de l'exercice ; FIN-RG-062 : montant de l'actuaire validé par le chef comptable
+  { type: 'CLOTURE_EXERCICE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
+  { type: 'IBNR_ACTUAIRE', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }] },
   { type: 'DECLARATION_TAXE', niveaux: [{ niveau: 1, profils: ['COMPTABLE'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'FACTURE_PRESTATAIRE', niveaux: [{ niveau: 1, profils: ['GEST_SANTE'] }, { niveau: 2, profils: ['DAF'] }] },
   { type: 'PAIEMENT_REMBOURSEMENT_ATTENTE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
@@ -320,6 +323,10 @@ export const PARAMETRES: P[] = [
   ['COLLECTIF_TIERS_RESPONSABLE', 'Collectif des tiers responsables (recours à encaisser)', 'FIN', 'TEXTE', '4162'],
   ['FIN_LONGUEUR_AUXILIAIRES', 'Longueur des comptes auxiliaires', 'FIN', 'ENTIER', '10'],
   ['FIN_EXERCICES_OUVERTS_MAX', 'Exercices ouverts simultanément', 'FIN', 'ENTIER', '2'],
+  ['FIN_COMPTE_RESULTAT_INSTANCE', 'Compte du résultat en instance d\'affectation (à-nouveaux, FIN-RG-066)', 'FIN', 'TEXTE', '1301'],
+  ['FIN_IBNR_HISTORIQUE_EXERCICES', 'Sinistres non déclarés : exercices clôturés au-delà desquels le montant est fixé par l\'actuaire', 'FIN', 'ENTIER', '3'],
+  ['SIN_IBNR_BASE', 'Sinistres non déclarés : assiette du forfait (PRIMES_ACQUISES ou SINISTRES)', 'FIN', 'TEXTE', 'PRIMES_ACQUISES'],
+  ['SIN_IBNR_TAUX', 'Sinistres non déclarés : taux du forfait (à fixer par la Direction)', 'FIN', 'TAUX', '0'],
   ['FIN_SEUIL_FAIBLE_VALEUR', 'Seuil des biens de faible valeur (GNF HT)', 'FIN', 'MONTANT', '5000000'],
   ['FIN_PLAFOND_VEHICULES', 'Plafond de base amortissable des véhicules de tourisme (GNF)', 'FIN', 'MONTANT', '100000000'],
   ['FIN_FAIBLE_VALEUR_ACTIVE', 'Passage en charge des biens de faible valeur (CGI art. 101-VIII) pour l\'exercice', 'FIN', 'BOOLEEN', 'OUI'],
@@ -423,6 +430,8 @@ export const NATURES_COMPTE: { code: string; libelle: string; tranche: string; c
  * Le chef comptable les rattache aux lignes des états BCRG et complète le plan par import (FIN-RG-001, 007).
  */
 export const COMPTES_PROPOSES: { numero: string; libelle: string; parent?: string; collectif?: boolean; imputable?: boolean; sens?: 'D' | 'C' }[] = [
+  { numero: '13', libelle: 'Résultat net de l\'exercice', imputable: false },
+  { numero: '1301', libelle: 'Résultat en instance d\'affectation', parent: '13', sens: 'C' },
   { numero: '41', libelle: 'Assurés, intermédiaires et comptes rattachés', imputable: false },
   { numero: '411', libelle: 'Intermédiaires', parent: '41', imputable: false },
   { numero: '4111', libelle: 'Intermédiaires – comptes de production', parent: '411', collectif: true, sens: 'C' },
@@ -869,6 +878,12 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
       '| Police | Période de garantie | Prime nette | PPNA |', '{{#lignes}}| {{police}} | {{periode}} | {{prime}} | {{ppna}} |', '{{/lignes}}', 'Total de la provision pour primes non acquises : {{total}}.', '## Provision pour sinistres à payer', 'Prestations santé validées non encore reprises dans une facture mensuelle validée et provisions des dossiers de sinistre ouverts : {{psap}}.',
       '| Prestataire ou dossier | Nombre | Montant |', '{{#psap_lignes}}| {{prestataire}} | {{nombre}} | {{montant}} |', '{{/psap_lignes}}',
       'La provision est reprise au premier jour de la période suivante.', '---', 'Conakry, le {{date_document}}'].join('\n'),
+  },
+  {
+    code: 'ETAT_CLOTURE_EXERCICE', libelle: 'État de clôture de l\'exercice et à-nouveaux',
+    contenu: ['# Clôture définitive de l\'exercice {{exercice}}', 'Exercice du {{debut}} au {{fin}}. {{nature}} de l\'exercice : {{resultat}}, porté au compte {{compte_resultat}} (résultat en instance d\'affectation).',
+      '## Bilan de clôture et à-nouveaux au {{ouverture}} (exercice {{suivant}})', '| Compte | Libellé | Report | Débit | Crédit |', '{{#comptes}}| {{numero}} | {{libelle}} | {{report}} | {{debit}} | {{credit}} |', '{{/comptes}}',
+      'Les comptes de tiers sont repris en détail pour leurs écritures non lettrées ; les comptes de gestion ne sont pas reportés. Le bilan d\'ouverture est égal au bilan de clôture.', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
     code: 'DECLARATION_TAXE', libelle: 'Déclaration de taxe sur primes',

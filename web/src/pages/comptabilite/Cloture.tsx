@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, aujourdhui, date, montant, ouvrirFichier } from '../../noyau/api';
-import { Carte, Champ, ChoixTiers, Chargement, Message, MessageErreur, Modale, Page, Statut, useAvis } from '../../noyau/composants';
+import { Carte, Champ, ChoixTiers, Chargement, DepotPiece, Message, MessageErreur, Modale, Page, Statut, useAvis } from '../../noyau/composants';
 import { useAction, useDonnees } from '../../noyau/donnees';
 import { useSession } from '../../noyau/session';
 
@@ -22,6 +22,7 @@ export function PageClotures() {
   const mois = choisi ?? courante?.mois;
   const fin = mois ? (() => { const [a, n] = mois.split('-').map(Number) as [number, number]; return new Date(Date.UTC(a, n, 0)).toISOString().slice(0, 10); })() : null;
   const anomalies = useDonnees<string[]>(fin ? `/anomalies?date=${fin}` : null);
+  const ibnr = useDonnees<Ibnr>(fin ? `/provisions/ibnr?date=${fin}` : null);
   const fiches = useDonnees<{ statut: string; rejetee: boolean; date_comptable: string }[]>('/fiches-imputation');
   const action = useAction();
   const { avis, Avis } = useAvis();
@@ -45,13 +46,16 @@ export function PageClotures() {
         <Carte titre={<>Provisions techniques (EVT-13) <span className="repere">2</span></>}>
           <table className="tableau"><thead><tr><th>Provision</th><th>Composante</th><th className="nombre">Montant (GNF)</th></tr></thead>
             <tbody><tr><td>Primes non acquises</td><td>Police par police, jours réels, sur la prime nette</td><td className="nombre">{periode.statut === 'CLOTUREE' ? montant(periode.ppna) : 'calculée à la clôture'}</td></tr>
-              <tr><td>Sinistres à payer</td><td className="doux">Avec les modules santé et sinistres (lot 3)</td><td className="nombre">—</td></tr></tbody></table>
+              <tr><td>Sinistres à payer</td><td>Prestations santé validées non reprises dans une facture mensuelle validée, provisions des dossiers de sinistre ouverts</td><td className="nombre">calculée à la clôture</td></tr>
+              <tr><td>Sinistres survenus non déclarés</td><td>{ibnr.donnees ? ('erreur' in ibnr.donnees.calcul ? <span className="erreur">{ibnr.donnees.calcul.erreur}</span> : ibnr.donnees.calcul.libelle) : '…'}</td>
+                <td className="nombre">{ibnr.donnees && !('erreur' in ibnr.donnees.calcul) ? montant(ibnr.donnees.calcul.montant) : '—'}</td></tr></tbody></table>
         </Carte>
         <Message>Les provisions sont comptabilisées au dernier jour du mois avec leur état justificatif, puis reprises automatiquement au premier jour de la période suivante <span className="repere">3</span>.</Message>
         <MessageErreur erreur={action.erreur} />
         {periode.statut === 'OUVERTE' && peut('ECRITURE_MANUELLE:VALIDER') && <div className="boutons">
           <button className="bouton" disabled={!!anomalies.donnees?.length || action.enCours} onClick={cloturer}>Clôturer la période</button></div>}
       </>}
+      {periode && <ClotureExercice code={periode.exercice} periodeId={periode.id} ibnr={ibnr.donnees ?? null} recharger={() => { void periodes.recharger(); void ibnr.recharger(); }} />}
       <Carte titre="Périodes">
         <table className="tableau"><thead><tr><th>Période</th><th>Exercice</th><th className="nombre">PPNA</th><th>Clôturée par</th><th>Statut</th></tr></thead>
           <tbody>{(periodes.donnees ?? []).map(p => <tr key={p.id}><td>{libelleMois(p.mois)}</td><td>{p.exercice}</td><td className="nombre">{Number(p.ppna) ? montant(p.ppna) : '—'}</td><td>{p.cloturee_par ?? '—'}</td>
@@ -60,6 +64,66 @@ export function PageClotures() {
       <Avis />
     </Page>
   );
+}
+
+// ---------------------------------------------------------------- clôture de l'exercice (FIN-RG-062, 064, 066)
+
+type CalculIbnr = { montant: number; mode: 'FORFAIT' | 'ACTUAIRE'; libelle: string } | { erreur: string; code: string };
+interface Ibnr { calcul: CalculIbnr; montants: { id: string; date_arrete: string; montant: number; motif: string; statut: string; propose_par: string | null }[] }
+interface FicheExercice { exercice: string; dateDebut: string; dateFin: string; statut: string; bloquants: string[]; resultat: number; enValidation: boolean; a_nouveaux: string | null; cloture_le: string | null; cloture_par: string | null; etat_cloture_document_id: string | null }
+
+function ClotureExercice({ code, periodeId, ibnr, recharger }: { code: string; periodeId: string; ibnr: Ibnr | null; recharger: () => void }) {
+  const { peut } = useSession();
+  const f = useDonnees<FicheExercice>(`/exercices/${code}/cloture`);
+  const action = useAction();
+  const { avis, Avis } = useAvis();
+  const [actuaire, setActuaire] = useState(false);
+  const demander = () => void action.executer(() => api<{ resultat: number }>('POST', `/exercices/${code}/cloture`))
+    .then(r => { if (r) { avis(`Clôture définitive de ${code} soumise à la DAF (résultat ${montant(r.resultat)} GNF).`); void f.recharger(); } });
+  const e = f.donnees;
+  return <>
+    <Carte titre={`Clôture de l'exercice ${code}`}>
+      {f.chargement || !e ? <Chargement /> : <>
+        <dl className="details"><dt>Exercice</dt><dd>du {date(e.dateDebut)} au {date(e.dateFin)}</dd>
+          <dt>{e.resultat >= 0 ? 'Bénéfice' : 'Perte'}</dt><dd><b>{montant(Math.abs(e.resultat))} GNF</b>{e.statut === 'OUVERT' && <span className="doux"> (provisoire)</span>}</dd>
+          {e.statut === 'CLOTURE' && <><dt>Clôturé</dt><dd>le {date(e.cloture_le!)}{e.cloture_par ? ` (validé par ${e.cloture_par})` : ''}</dd><dt>À-nouveaux</dt><dd>{e.a_nouveaux ?? '—'}</dd></>}</dl>
+        {e.statut === 'CLOTURE' ? <Message type="succes">Exercice verrouillé. Les à-nouveaux sont générés au premier jour de l'exercice suivant : comptes de tiers repris en détail pour leurs écritures non lettrées, résultat en instance d'affectation.
+          {e.etat_cloture_document_id && <> <button className="lien" onClick={() => void ouvrirFichier('GET', `/documents/${e.etat_cloture_document_id}/fichier`)}>État de clôture</button></>}</Message>
+          : e.enValidation ? <Message type="attention">Clôture définitive en attente de validation par la DAF.</Message>
+          : e.bloquants.length ? <Message type="attention" titre="Clôture définitive impossible"><ul>{e.bloquants.map(b => <li key={b}>{b}</li>)}</ul></Message>
+          : <Message>Toutes les périodes sont clôturées : la clôture définitive peut être demandée. Elle verrouille l'exercice et génère les à-nouveaux.</Message>}
+        <MessageErreur erreur={action.erreur} />
+        {e.statut === 'OUVERT' && !e.enValidation && !e.bloquants.length && peut('ECRITURE_MANUELLE:VALIDER') && <div className="boutons"><button className="bouton" disabled={action.enCours} onClick={demander}>Demander la clôture définitive</button></div>}
+      </>}
+    </Carte>
+    <Carte titre="Sinistres survenus non déclarés (FIN-RG-062)">
+      <p className="doux">Forfait paramétré tant que l'historique compte moins de 3 exercices clôturés ; ensuite, montant déterminé par l'actuaire à partir des triangles de développement et validé par le chef comptable.</p>
+      {ibnr && ibnr.montants.length > 0 && <table className="tableau"><thead><tr><th>Arrêté</th><th className="nombre">Montant</th><th>Motif</th><th>Proposé par</th><th>Statut</th></tr></thead>
+        <tbody>{ibnr.montants.map(m => <tr key={m.id}><td>{date(m.date_arrete)}</td><td className="nombre">{montant(m.montant)}</td><td>{m.motif}</td><td>{m.propose_par ?? '—'}</td>
+          <td><Statut couleur={m.statut === 'VALIDE' ? 'vert' : m.statut === 'REJETE' ? 'rouge' : 'orange'}>{m.statut === 'VALIDE' ? 'Validé' : m.statut === 'REJETE' ? 'Rejeté' : 'À valider'}</Statut></td></tr>)}</tbody></table>}
+      <div className="boutons">
+        <button className="bouton secondaire" onClick={() => void ouvrirFichier('GET', '/provisions/triangles.csv')}>Triangles de développement (CSV)</button>
+        {peut('ECRITURE_MANUELLE:CREER') && <button className="bouton" onClick={() => setActuaire(true)}>Saisir le montant de l'actuaire</button>}
+      </div>
+    </Carte>
+    {actuaire && <MontantActuaire periodeId={periodeId} fermer={() => setActuaire(false)} fait={() => { setActuaire(false); avis('Montant soumis à la validation du chef comptable.'); recharger(); }} />}
+    <Avis />
+  </>;
+}
+
+function MontantActuaire({ periodeId, fermer, fait }: { periodeId: string; fermer: () => void; fait: () => void }) {
+  const [v, setV] = useState({ dateArrete: aujourdhui(), montant: '', motif: '' });
+  const [doc, setDoc] = useState<string | null>(null);
+  const a = useAction();
+  const envoyer = () => void a.executer(() => api('POST', '/provisions/ibnr', { dateArrete: v.dateArrete, montant: Number(v.montant.replace(/\s/g, '')), rapportDocumentId: doc, motif: v.motif })).then(r => { if (r !== undefined) fait(); });
+  return <Modale titre="Montant des sinistres survenus non déclarés" fermer={fermer}>
+    <MessageErreur erreur={a.erreur} />
+    <Champ libelle="Date d'arrêté"><input type="date" value={v.dateArrete} onChange={e => setV({ ...v, dateArrete: e.target.value })} /></Champ>
+    <Champ libelle="Montant retenu (GNF)"><input inputMode="numeric" value={v.montant} onChange={e => setV({ ...v, montant: e.target.value })} /></Champ>
+    <Champ libelle="Motif (référence du rapport)"><input value={v.motif} maxLength={300} onChange={e => setV({ ...v, motif: e.target.value })} /></Champ>
+    <Champ libelle="Rapport de l'actuaire"><DepotPiece objetType="periode" objetId={periodeId} typeDocument="RAPPORT_ACTUAIRE" depose={d => setDoc(d.id)} /></Champ>
+    <div className="actions"><button className="bouton" disabled={!doc || !v.montant || !v.motif.trim() || a.enCours} onClick={envoyer}>Soumettre</button></div>
+  </Modale>;
 }
 
 // ---------------------------------------------------------------- FI-09

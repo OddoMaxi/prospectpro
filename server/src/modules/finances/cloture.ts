@@ -26,6 +26,7 @@ import { comptabiliser, extourner } from '../comptabilite/moteur.js';
 import { controlerCollectif } from '../commercial/comptesProduction.js';
 import { entier, valeurParametre } from '../../moteurs/parametres.js';
 import { doterAmortissements } from './immobilisations.js';
+import { sinistresNonDeclares } from './exercice.js';
 import { enregistrerExecution, ordonnerPaiement } from './paiements.js';
 
 export const OPERATION_DECLARATION = 'DECLARATION_TAXE';
@@ -79,12 +80,15 @@ export async function cloturerPeriode(q: Executant, acteur: Acteur, mois: string
   const sap = await prestationsAProvisionner(q, fin);
   // SIN-RG-021 : provision de chaque dossier de sinistre à la date d'arrêté
   const dossiers = await dossiersAProvisionner(q, fin);
-  const psap = sap.reduce((s, x) => s + Number(x.montant), 0) + dossiers.reduce((s, x) => s + Number(x.montant), 0);
+  // FIN-RG-062 : sinistres survenus non déclarés (forfait, puis montant de l'actuaire)
+  const ibnr = await sinistresNonDeclares(q, fin);
+  const psap = sap.reduce((s, x) => s + Number(x.montant), 0) + dossiers.reduce((s, x) => s + Number(x.montant), 0) + ibnr.montant;
   let ecritureId: string | null = null, reprise: string | null = null;
   if (total + psap > 0) {
     const etat = await genererDocument(q, acteur, { modeleCode: 'ETAT_PPNA', typeDocument: 'ETAT_PROVISIONS', objet: { type: 'periode', id: p.id }, variables: {
       mois: mois.split('-').reverse().join('/'), total: gnf(total), psap: gnf(psap),
-      psap_lignes: [...sap.map(x => ({ prestataire: x.prestataire, nombre: String(x.nombre), montant: gnf(Number(x.montant)) })), ...dossiers.map(x => ({ prestataire: `Dossier de sinistre ${x.numero}`, nombre: '1', montant: gnf(Number(x.montant)) }))],
+      psap_lignes: [...sap.map(x => ({ prestataire: x.prestataire, nombre: String(x.nombre), montant: gnf(Number(x.montant)) })), ...dossiers.map(x => ({ prestataire: `Dossier de sinistre ${x.numero}`, nombre: '1', montant: gnf(Number(x.montant)) })),
+        ...(ibnr.montant ? [{ prestataire: `Sinistres survenus non déclarés : ${ibnr.libelle}`, nombre: '—', montant: gnf(ibnr.montant) }] : [])],
       lignes: lignes.map(x => ({ police: x.numero, periode: `${x.date_debut.split('-').reverse().join('/')} – ${x.date_fin.split('-').reverse().join('/')}`, prime: gnf(Number(x.prime_nette)), ppna: gnf(x.ppna) })),
     } });
     const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-13', reference: `PROV ${mois}`, pieceDocumentId: etat.id, date: fin, montants: { PPNA: total, PSAP: psap } });
@@ -98,13 +102,16 @@ export async function cloturerPeriode(q: Executant, acteur: Acteur, mois: string
     for (const x of dossiers) {
       await q.query(`INSERT INTO provision_calcul (periode_id, type, composante, objet_type, objet_id, montant, ecriture_id) VALUES ($1,'PSAP','Dossiers de sinistre','sinistre',$2,$3,$4)`, [p.id, x.sinistre_id, Number(x.montant), ecritureId]);
     }
+    if (ibnr.montant) {
+      await q.query(`INSERT INTO provision_calcul (periode_id, type, composante, objet_type, objet_id, montant, ecriture_id) VALUES ($1,'PSAP','Sinistres non déclarés',NULL,NULL,$2,$3)`, [p.id, ibnr.montant, ecritureId]);
+    }
     // FIN-RG-063 : reprise automatique à l'ouverture de la période suivante
     reprise = (await extourner(q, acteur, ecritureId, `Reprise des provisions de ${mois}`, ajouterJours(fin, 1))).numero;
   }
   await q.query(`UPDATE periode SET statut = 'CLOTUREE', cloturee_par = $2, anomalies = '[]' WHERE id = $1`, [p.id, acteur.utilisateurId]);
   await journaliser(q, { ...acteur.trace(), action: 'PARAMETRAGE', objetType: 'periode', objetId: p.id, apres: { mois, statut: 'CLOTUREE', ppna: total, psap, polices: lignes.length, reprise, amortissements: amortissements.total } });
   await publier(q, acteur, { type: 'CLOTURE_PERIODE', objet: { type: 'periode', id: p.id }, charge: { mois, ppna: total }, cleIdempotence: `cloture:${mois}` });
-  return { mois, ppna: total, psap, polices: lignes.length, reprise, amortissements: amortissements.total };
+  return { mois, ppna: total, psap, ibnr: ibnr.montant, polices: lignes.length, reprise, amortissements: amortissements.total };
 }
 
 // ---------------------------------------------------------------- déclarations de taxes (FIN-RG-092, 093)
