@@ -11,7 +11,7 @@ import { annulerRdv, creneauxDisponibles, rdvDuClient, reserverRdv, AVERTISSEMEN
 import { annuaire } from '../modules/sante/annuaire.js';
 import { definirCodeSecours, recevoirMessage } from '../modules/sante/modeDegrade.js';
 import {
-  adhesionsDe, changerCollege, confirmerConsentement, confirmerDesignation, contratsRepresentes, declarerEntree, declarerSortie, demanderConsentement, espaceEntreprise, preparerDesignation,
+  adhesionsDe, changerCollege, confirmerConsentement, confirmerDesignation, contratsRepresentes, declarerEntree, declarerSortie, demanderConsentement, espaceEntreprise, exigerRepresentant, preparerDesignation,
 } from '../modules/production/effectif.js';
 import { carnetDuClient, carnetsGeres, exporterCarnet, masquer } from '../modules/sante/carnet.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -27,6 +27,7 @@ import { declaration as declarationSinistre, FORMATS_PIECE } from './routes-sini
 import { contesterRejet } from '../modules/sinistres/instruction.js';
 import { accepterPart, demanderAcceptationPart, documentDePart, indemnitesDe } from '../modules/sinistres/reglement.js';
 import { deposerPiece, lireDocument, TAILLE_MAX_PIECE } from '../moteurs/documents.js';
+import { rapportsDuContrat } from '../modules/production/rapportCollectif.js';
 import { accepterRecapitulatif, controlerDossier, presenterRecapitulatif, tarifierDossier, enregistrerDonnees } from '../modules/production/dossiers.js';
 import { emettre } from '../modules/production/emission.js';
 import {
@@ -203,6 +204,22 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
   const sortie = z.object({ dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), motif: z.string().min(3).max(200) });
   s.get('/entreprise/contrats', async (req, res) => { res.json(await contratsRepresentes(getPool(), req.clientEnLigne!)); });
   s.get('/entreprise/contrats/:id', async (req, res) => { res.json(await espaceEntreprise(getPool(), req.clientEnLigne!, uuid.parse(req.params.id))); });
+  // ETA-RG-003 : rapports trimestriels anonymes du contrat
+  s.get('/entreprise/contrats/:id/rapports', async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    await exigerRepresentant(getPool(), req.clientEnLigne!, id);
+    res.json(await rapportsDuContrat(getPool(), id));
+  });
+  s.get('/entreprise/contrats/:id/rapports/:doc', async (req, res) => {
+    const id = uuid.parse(req.params.id), doc = uuid.parse(req.params.doc);
+    const l = await ecrire(req, async q => {
+      await exigerRepresentant(q, req.clientEnLigne!, id);
+      const ok = await q.query(`SELECT 1 FROM document WHERE id = $1 AND objet_type = 'police' AND objet_id = $2 AND type_document = 'RAPPORT_COLLECTIF'`, [doc, id]);
+      if (!ok.rowCount) throw new ErreurMetier('NON_TROUVE', 'Rapport introuvable', 404);
+      return lireDocument(q, req.acteur, doc);
+    });
+    res.type(l.type).set('Content-Disposition', 'inline; filename="rapport-trimestriel.pdf"').send(l.contenu);
+  });
   s.post('/entreprise/contrats/:id/entrees', async (req, res) => {
     const d = entree.parse(req.body);
     res.status(201).json(await ecrire(req, q => declarerEntree(q, req.acteur, { tiersId: req.clientEnLigne! }, uuid.parse(req.params.id), d)));

@@ -132,6 +132,7 @@ export function PageFicheCollectif() {
         </Carte>
       </div>
       {!proposition && <Regularisations policeId={x.id} peut={peut('CONTRAT_COLLECTIF:CREER')} avis={avis} />}
+      {!proposition && <RapportsTrimestriels policeId={x.id} peut={peut('CONTRAT_COLLECTIF:CREER')} avis={avis} />}
       <Carte titre="Appels de prime">
         {!x.appels.length ? <div className="vide">Aucun appel de prime.</div> :
           <table className="tableau"><thead><tr><th>Appel</th><th>Type</th><th className="nombre">Montant</th><th className="nombre">Reçu</th><th>Échéance</th><th>Statut</th><th /></tr></thead>
@@ -238,6 +239,25 @@ export function Mouvement({ fiche, m, fermer, apres, base = '/collectifs', jeton
 }
 
 /** Régularisations mensuelles (PROD-RG-033) : appels à terme légal ou avis de remboursement. */
+/** ETA-RG-003 : rapports trimestriels anonymes au souscripteur (produits chaque trimestre, ou à la demande). */
+function RapportsTrimestriels({ policeId, peut, avis }: { policeId: string; peut: boolean; avis: (m: string) => void }) {
+  const l = useDonnees<{ id: string; cree_le: string }[]>(`/collectifs/${policeId}/rapports`);
+  const a = useAction();
+  const maintenant = new Date();
+  const courant = `${maintenant.getFullYear()}-T${Math.floor(maintenant.getMonth() / 3) + 1}`;
+  const [trimestre, setTrimestre] = useState(courant);
+  const choix = Array.from({ length: 6 }, (_, i) => { const t = maintenant.getFullYear() * 4 + Math.floor(maintenant.getMonth() / 3) - i; return `${Math.floor(t / 4)}-T${(t % 4) + 1}`; });
+  return (
+    <Carte titre="Rapports trimestriels au souscripteur" actions={peut && <span className="filtres"><select value={trimestre} onChange={e => setTrimestre(e.target.value)}>{choix.map(c => <option key={c} value={c}>{c.replace('-T', ' – trimestre ')}</option>)}</select>
+      <button className="bouton secondaire petit" disabled={a.enCours} onClick={() => void a.executer(async () => { await api('POST', `/collectifs/${policeId}/rapports`, { trimestre }); avis(`Rapport ${trimestre} produit et mis à disposition des représentants.`); await l.recharger(); })}>Produire</button></span>}>
+      <MessageErreur erreur={a.erreur} />
+      <p className="doux">Effectif et mouvements, primes appelées et payées, consommation par grande famille de soins, rapport sinistres / primes. Anonyme : tout agrégat de moins de 10 personnes est regroupé.</p>
+      {!l.donnees?.length ? <div className="vide">Aucun rapport : il est produit automatiquement le premier jour de chaque trimestre.</div> :
+        <ul>{l.donnees.map(r => <li key={r.id}><button className="lien" onClick={() => void ouvrirFichier('GET', `/documents/${r.id}/fichier`)}>Rapport du {date(r.cree_le)}</button></li>)}</ul>}
+    </Carte>
+  );
+}
+
 function Regularisations({ policeId, peut, avis }: { policeId: string; peut: boolean; avis: (m: string) => void }) {
   const l = useDonnees<{ id: string; mois: string; prime_entrees: number; ristourne_sorties: number; solde_net: number; taxes: number; statut: string; document_id: string | null; appel: string | null; echeance: string | null; statut_appel: string | null }[]>(`/collectifs/${policeId}/regularisations`);
   const a = useAction();

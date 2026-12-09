@@ -37,7 +37,7 @@ const FONCTION_DE_L_OBJET: Record<string, string> = {
   // Lot 4
   sinistre: 'DECISION_SINISTRE', recours: 'PAIEMENT',
   // Lot 5
-  exercice: 'ECRITURE_MANUELLE', provision_ibnr: 'ECRITURE_MANUELLE',
+  exercice: 'ECRITURE_MANUELLE', provision_ibnr: 'ECRITURE_MANUELLE', etat_produit: 'ETATS_REGLEMENTAIRES',
 };
 async function droitSurObjet(req: Request, objetType: string, action: Action) {
   const f = FONCTION_DE_L_OBJET[objetType];

@@ -15,7 +15,7 @@ import { creerExercice } from '../modules/comptabilite/exercices.js';
 import { enregistrerSchema } from '../modules/comptabilite/schemas.js';
 import { creerModeleDocument } from '../modules/referentiels/modeles.js';
 import {
-  BRANCHES, CATEGORIES_IMMOBILISATION, TYPES_PRESTATAIRE, COMPTES_PROPOSES, MODELES_ACHAT, MODELES_REGLEMENT, DELEGATIONS, DEPARTEMENTS, JOURNAUX, MODELES_DOCUMENTS, MOTIFS_BLOCAGE, PIECES_EXIGEES, NATURES_COMPTE, SCHEMAS, FONCTION_ADMIN, FONCTIONS_SYSTEME, INCOMPATIBILITES, MATRICE, MODELES_NOTIFICATION,
+  BRANCHES, CORRESPONDANCE_ETATS, CATEGORIES_IMMOBILISATION, TYPES_PRESTATAIRE, COMPTES_PROPOSES, MODELES_ACHAT, MODELES_REGLEMENT, DELEGATIONS, DEPARTEMENTS, JOURNAUX, MODELES_DOCUMENTS, MOTIFS_BLOCAGE, PIECES_EXIGEES, NATURES_COMPTE, SCHEMAS, FONCTION_ADMIN, FONCTIONS_SYSTEME, INCOMPATIBILITES, MATRICE, MODELES_NOTIFICATION,
   PARAMETRES, PROFILS, REGLES_LEGALES,
 } from './referentiel-initial.js';
 
@@ -118,6 +118,11 @@ export async function installer(q: Executant, admin: CompteInitial, direction: C
   for (const b of BRANCHES) {
     await q.query('INSERT INTO branche_comptable (code, libelle, compte_primes_id, compte_annulations_id, compte_sinistres_id) VALUES ($1,$2,$3,$4,$5)',
       [b.code, b.libelle, await compteId(b.primes), await compteId(b.annulations), await compteId(b.sinistres)]);
+  }
+  // FIN-RG-004 : correspondance proposée comptes ↔ états BCRG
+  for (const [i, c] of CORRESPONDANCE_ETATS.entries()) {
+    await q.query(`INSERT INTO correspondance_etat (etat, code, rubrique, comptes, signe, mode, section, rang) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [c.etat, c.code, c.rubrique, c.comptes, c.signe ?? '+', c.mode ?? 'NET', c.section, i + 1]);
   }
   for (const j of JOURNAUX) {
     await q.query(`INSERT INTO journal (code, libelle, type, mode, compte_tresorerie_id, numerotation, rapprochement, ferme) VALUES ($1,$2,$3,$4,$5,'CONTINUE_JOURNAL_EXERCICE',$6,false)`,

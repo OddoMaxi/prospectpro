@@ -458,9 +458,23 @@ function MonEntreprise() {
       <table className="tableau"><thead><tr><th>Collège</th><th>Personnes couvertes</th><th>Prestations</th><th className="nombre">Montant pris en charge</th></tr></thead>
         <tbody>{x.rapport.map(r => <tr key={r.code}><td>{r.code} – {r.libelle}</td><td>{r.personnes}</td><td>{r.prestations}</td><td className="nombre">{montant(r.consomme)}</td></tr>)}</tbody></table>
       <p className="doux">Données agrégées par collège : aucune information médicale nominative n'est communiquée à l'employeur.</p>
+      <RapportsEntreprise policeId={x.id} jeton={j} />
     </>}
     {mvt && x && <Mouvement fiche={x} m={mvt} base="/public/en-ligne/entreprise" jeton={j} fermer={() => setMvt(null)} apres={m => { setMvt(null); setMessage(m); charger(x.id); }} />}
   </section>;
+}
+
+/** ETA-RG-003 : rapports trimestriels anonymes du contrat, lisibles par le représentant habilité. */
+function RapportsEntreprise({ policeId, jeton }: { policeId: string; jeton?: string }) {
+  const [l, setL] = useState<{ id: string; cree_le: string }[]>([]);
+  useEffect(() => { void api<typeof l>('GET', `/public/en-ligne/entreprise/contrats/${policeId}/rapports`, undefined, jeton).then(setL).catch(() => setL([])); }, [policeId, jeton]);
+  const ouvrir = async (id: string) => {
+    const r = await fetch(`/api/public/en-ligne/entreprise/contrats/${policeId}/rapports/${id}`, { headers: { Authorization: `Bearer ${jeton}` } });
+    if (r.ok) window.open(URL.createObjectURL(await r.blob()), '_blank');
+  };
+  return <><h3>Rapports trimestriels</h3>
+    {!l.length ? <p className="doux">Le rapport du trimestre est mis à disposition le premier jour du trimestre suivant.</p>
+      : <ul className="el-acces">{l.map(r => <li key={r.id}><button className="lien" onClick={() => void ouvrir(r.id)}>Rapport du {r.cree_le.slice(0, 10).split('-').reverse().join('/')}</button></li>)}</ul>}</>;
 }
 
 /** PROD-RG-035, 037 : adhésions de l'assuré – notice, consentement à la garantie décès, désignation déléguée. */

@@ -20,6 +20,7 @@ import { changerCollege, declarerEntree, declarerSortie, envoyerNotice } from '.
 import { abandonnerProposition, etablirRegularisation, exclureAdherent, ordonnerRemboursementRegularisation, regularisationsDe } from '../modules/production/regularisation.js';
 import { emettreAppelRenouvellement } from '../modules/production/collectif.js';
 import { ajouterAdherent, emettreAppelPrime, ficheCollectif, importerListe, listerCollectifs, proposerContratCollectif, recevoirPaiementAppel } from '../modules/production/collectif.js';
+import { produireRapport, rapportsDuContrat } from '../modules/production/rapportCollectif.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -258,6 +259,12 @@ export function routesProduction(): Router {
       adhesionObligatoire: z.boolean(), designationDeleguee: z.boolean().optional(), clauseBeneficiaire: z.string().max(1000).optional(), colleges: z.array(college).min(1).max(20),
       representants: z.array(representant).min(1).max(20) }).parse(req.body);
     res.status(201).json(await ecrire(req, q => proposerContratCollectif(q, req.acteur, d)));
+  });
+  // ETA-RG-003 : rapport trimestriel anonyme au souscripteur
+  r.get('/collectifs/:id/rapports', droit('CONTRAT_COLLECTIF', 'CONSULTER'), async (req, res) => { res.json(await rapportsDuContrat(getPool(), uuid.parse(req.params.id))); });
+  r.post('/collectifs/:id/rapports', droit('CONTRAT_COLLECTIF', 'CREER'), async (req, res) => {
+    const { trimestre } = z.object({ trimestre: z.string().regex(/^\d{4}-T[1-4]$/) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => produireRapport(q, req.acteur, uuid.parse(req.params.id), trimestre)));
   });
   r.get('/collectifs/titulaires', droit('CONTRAT_COLLECTIF', 'CONSULTER'), async (_req, res) => {
     res.json((await getPool().query(`SELECT i.id, trim(COALESCE(t.prenoms, '') || ' ' || t.nom) AS nom, t.code_tiers AS code FROM intervenant i JOIN tiers t ON t.id = i.tiers_id

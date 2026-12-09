@@ -67,6 +67,7 @@ export const MENU: Rubrique[] = [
       { libelle: 'Déclarations', chemin: '/comptabilite/declarations', droit: 'DECLARATION_TAXE:CONSULTER' },
       { libelle: 'Clôtures', chemin: '/comptabilite/clotures', droit: 'ECRITURE_MANUELLE:CONSULTER' },
       { libelle: 'Journaux et éditions', chemin: '/comptabilite/editions', droit: 'JOURNAUX_TIERS:CONSULTER' },
+      { libelle: 'États BCRG', chemin: '/comptabilite/etats-bcrg', droit: 'ETATS_REGLEMENTAIRES:CONSULTER' },
     ],
   },
   {

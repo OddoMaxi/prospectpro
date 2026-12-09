@@ -8,6 +8,7 @@ import { listerSchemas, proposerSchema, REGLES } from '../modules/comptabilite/s
 import { delettrer, lettrerManuellement, proposerExtourne, verifierScellement } from '../modules/comptabilite/moteur.js';
 import { balanceAuxiliaire, balanceGenerale, grandLivre, lirePiece, rechercherPieces } from '../modules/comptabilite/etats.js';
 import { EDITIONS, edition, editionPdf, editionXlsx, fichierEcritures, importerEcritures } from '../modules/comptabilite/editions.js';
+import { detailRubrique, ETATS_BCRG, etatXlsx, listerCorrespondance, listerEtatsProduits, lireEtatProduit, modifierCorrespondance, produireEtat } from '../modules/comptabilite/etatsBcrg.js';
 import { journaliser } from '../moteurs/audit.js';
 import { droit, ecrire } from './socle.js';
 
@@ -100,6 +101,30 @@ export function routesComptabilite(): Router {
   r.post('/comptabilite/import-ecritures', droit('ECRITURE_MANUELLE', 'CREER'), async (req, res) => {
     const { texte } = z.object({ texte: z.string().min(1).max(900_000) }).parse(req.body);
     res.status(201).json(await ecrire(req, q => importerEcritures(q, req.acteur, texte)));
+  });
+  // § 14.1 : états BCRG produits sur période clôturée, versionnés, détaillables jusqu'aux comptes (ETA-RG-001, 002)
+  const etats = droit('ETATS_REGLEMENTAIRES', 'CONSULTER');
+  r.get('/etats-bcrg', etats, async (_req, res) => {
+    res.json({ catalogue: Object.entries(ETATS_BCRG).map(([code, e]) => ({ code, ...e, actif: code !== 'REASSUREURS' })), produits: await listerEtatsProduits(getPool()) });
+  });
+  r.post('/etats-bcrg', droit('ETATS_REGLEMENTAIRES', 'CREER'), async (req, res) => {
+    const d = z.object({ etat: z.string().max(30), arrete: date }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => produireEtat(q, req.acteur, d.etat, d.arrete)));
+  });
+  r.get('/etats-bcrg/:id', etats, async (req, res) => {
+    const { format } = z.object({ format: z.enum(['json', 'xlsx']).default('json') }).parse(req.query);
+    const e = await lireEtatProduit(getPool(), uuid.parse(req.params.id));
+    if (format === 'json') { res.json(e); return; }
+    await journaliser(getPool(), { ...req.acteur.trace(), action: 'CONSULTATION', objetType: 'etat_produit', objetId: e.id, apres: { format } });
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(`${e.code}-${e.arrete}-v${e.version}.xlsx`).send(etatXlsx(e));
+  });
+  r.get('/etats-bcrg/:id/rubriques/:code', etats, async (req, res) => { res.json(await detailRubrique(getPool(), uuid.parse(req.params.id), String(req.params.code))); });
+  // FIN-RG-004 : table de correspondance paramétrable par le chef comptable
+  r.get('/correspondance-etats', etats, async (_req, res) => { res.json(await listerCorrespondance(getPool())); });
+  r.put('/correspondance-etats/:id', droit('ETATS_REGLEMENTAIRES', 'PARAMETRER'), async (req, res) => {
+    const d = z.object({ comptes: z.string().min(1).max(200), rubrique: z.string().min(1).max(60).optional() }).parse(req.body);
+    await ecrire(req, q => modifierCorrespondance(q, req.acteur, uuid.parse(req.params.id), d));
+    res.status(204).end();
   });
   r.get('/comptabilite/scellement/verification', consulter, async (_req, res) => { res.json(await verifierScellement(getPool())); });
   return r;

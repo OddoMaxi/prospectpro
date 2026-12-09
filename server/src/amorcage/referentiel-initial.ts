@@ -35,6 +35,7 @@ export const FONCTIONS_SYSTEME: Record<string, string> = {
   ECRITURE_MANUELLE: 'Écritures manuelles',
   PLAN_COMPTES: 'Plan de comptes, schémas',
   JOURNAUX_TIERS: 'Journaux, tiers comptables',
+  ETATS_REGLEMENTAIRES: 'États BCRG et tableaux de bord',
   FACTURE_ACHAT: 'Factures d\'achat',
   IMMOBILISATION: 'Immobilisations (fiches, cessions)',
   DECLARATION_TAXE: 'Déclarations de taxes',
@@ -119,6 +120,8 @@ export const MATRICE: Record<string, Partial<Record<string, Code[]>>> = {
   ECRITURE_MANUELLE: { COMPTABLE: ['S', 'V1'], DAF: ['V2'] },
   PLAN_COMPTES: { COMPTABLE: ['P'], DAF: ['V1'] },
   JOURNAUX_TIERS: { COMPTABLE: ['S', 'P'], DAF: ['V1'], CONFORMITE: ['C'] },
+  // § 14 : états réglementaires produits par la comptabilité (correspondance paramétrée par le chef comptable), consultés par la Direction
+  ETATS_REGLEMENTAIRES: { COMPTABLE: ['C', 'S', 'P'], DAF: ['C', 'S'], DIRECTION_GENERALE: ['C'], CONFORMITE: ['C'] },
   FACTURE_ACHAT: { COMPTABLE: ['S', 'V1'], DAF: ['V2'] },
   IMMOBILISATION: { COMPTABLE: ['S', 'V1'], DAF: ['V2'] },
   DECLARATION_TAXE: { COMPTABLE: ['S', 'V1'], DAF: ['V2'], CONFORMITE: ['C'] },
@@ -337,6 +340,7 @@ export const PARAMETRES: P[] = [
   ['FIN_RAPPROCHEMENT_ECART_JOURS', 'Écart maximal de dates pour le rapprochement automatique (jours)', 'FIN', 'DUREE', '5'],
   ['FIN_SCELLEMENT_MINUTES', 'Scellement des écritures par lots (minutes)', 'FIN', 'DUREE', '5'],
   // États (chapitre 14)
+  ['ETA_SOUFFRANCE_JOURS', 'Intermédiaires : solde en souffrance au-delà de (jours sans lettrage)', 'ETA', 'DUREE', '90'],
   ['ETA_AGREGAT_MIN', 'Taille minimale d\'un agrégat du rapport anonyme', 'ETA', 'ENTIER', '10'],
 ];
 
@@ -574,6 +578,44 @@ export const MODELES_REGLEMENT: { code: string; mode: string; condition: string 
 ];
 
 /** Branches BCRG de la phase 1 et leurs comptes (écart X22). */
+/**
+ * FIN-RG-004 : correspondance proposée entre comptes et rubriques du bilan et du compte de résultat. Les préfixes
+ * les plus longs l'emportent ; DEBITEUR et CREDITEUR répartissent un même préfixe selon le sens du solde (par
+ * auxiliaire pour les collectifs). Les comptes correcteurs (amortissements, dépréciations) sont rattachés avec le signe
+ * « + » : leur solde créditeur vient naturellement en déduction de l'actif ; « − » inverse une rubrique entière.
+ * À ajuster par le chef comptable sur les modèles fournis par la BCRG.
+ */
+export const CORRESPONDANCE_ETATS: { etat: 'BILAN' | 'COMPTE_RESULTAT'; section: 'ACTIF' | 'PASSIF' | 'CHARGES' | 'PRODUITS'; code: string; rubrique: string; comptes: string; signe?: '+' | '-'; mode?: 'NET' | 'DEBITEUR' | 'CREDITEUR' }[] = [
+  { etat: 'BILAN', section: 'ACTIF', code: 'A1', rubrique: 'Immobilisations incorporelles', comptes: '21' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A1', rubrique: 'Immobilisations incorporelles', comptes: '281' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A2', rubrique: 'Immobilisations corporelles', comptes: '22,23,24' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A2', rubrique: 'Immobilisations corporelles', comptes: '282,283,284' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A3', rubrique: 'Placements', comptes: '25,26,27' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A3', rubrique: 'Placements', comptes: '29' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A4', rubrique: 'Part des réassureurs dans les provisions techniques', comptes: '39' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A5', rubrique: 'Assurés, intermédiaires et comptes rattachés (débiteurs)', comptes: '41', mode: 'DEBITEUR' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A6', rubrique: 'Autres créances', comptes: '40,42,43,44,45,46,47,48', mode: 'DEBITEUR' },
+  { etat: 'BILAN', section: 'ACTIF', code: 'A7', rubrique: 'Disponibilités', comptes: '5', mode: 'DEBITEUR' },
+  { etat: 'BILAN', section: 'PASSIF', code: 'P1', rubrique: 'Capitaux propres et résultat en instance d\'affectation', comptes: '10,11,12,13,14' },
+  { etat: 'BILAN', section: 'PASSIF', code: 'P2', rubrique: 'Provisions pour risques et charges et dettes à long terme', comptes: '15,16,17,18,19' },
+  { etat: 'BILAN', section: 'PASSIF', code: 'P3', rubrique: 'Provisions techniques', comptes: '30,31,32,33,34,35,36,37,38' },
+  { etat: 'BILAN', section: 'PASSIF', code: 'P4', rubrique: 'Assurés, intermédiaires et comptes rattachés (créditeurs)', comptes: '41', mode: 'CREDITEUR' },
+  { etat: 'BILAN', section: 'PASSIF', code: 'P5', rubrique: 'Autres dettes', comptes: '40,42,43,44,45,46,47,48', mode: 'CREDITEUR' },
+  { etat: 'BILAN', section: 'PASSIF', code: 'P6', rubrique: 'Concours bancaires', comptes: '5', mode: 'CREDITEUR' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C1', rubrique: 'Prestations et frais payés', comptes: '60' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C2', rubrique: 'Services extérieurs et fournitures', comptes: '61,62,63' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C3', rubrique: 'Commissions', comptes: '64' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C4', rubrique: 'Charges de provisions techniques', comptes: '65' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C5', rubrique: 'Charges de personnel', comptes: '66' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C6', rubrique: 'Charges financières', comptes: '67' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C7', rubrique: 'Dotations aux amortissements, valeurs des cessions', comptes: '68' },
+  { etat: 'COMPTE_RESULTAT', section: 'CHARGES', code: 'C8', rubrique: 'Charges exceptionnelles et impôts sur le résultat', comptes: '69' },
+  { etat: 'COMPTE_RESULTAT', section: 'PRODUITS', code: 'R1', rubrique: 'Primes émises nettes d\'annulations', comptes: '70' },
+  { etat: 'COMPTE_RESULTAT', section: 'PRODUITS', code: 'R2', rubrique: 'Autres produits techniques (accessoires, recours)', comptes: '71,72,73,74,75' },
+  { etat: 'COMPTE_RESULTAT', section: 'PRODUITS', code: 'R3', rubrique: 'Produits financiers', comptes: '76,77' },
+  { etat: 'COMPTE_RESULTAT', section: 'PRODUITS', code: 'R4', rubrique: 'Produits divers et de cessions', comptes: '78,79' },
+];
+
 export const BRANCHES: { code: string; libelle: string; primes: string; annulations: string; sinistres: string }[] = [
   { code: 'MALADIE', libelle: 'Assurance maladie', primes: '70211', annulations: '70291', sinistres: '60211' },
   { code: 'ACCIDENTS_CORPORELS', libelle: 'Accidents corporels', primes: '70212', annulations: '70292', sinistres: '60212' },
@@ -890,6 +932,16 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
     code: 'RAPPORT_IMPORT_ECRITURES', libelle: 'Rapport d\'import d\'écritures',
     contenu: ['# Import d\'écritures', '{{pieces}} pièce(s), {{lignes}} ligne(s), contrôlées sans anomalie et placées au brouillard ; elles suivent la validation des écritures manuelles.',
       '| Journal | Date | Référence | Libellé | Montant |', '{{#detail}}| {{journal}} | {{date}} | {{reference}} | {{libelle}} | {{montant}} |', '{{/detail}}', '---', 'Conakry, le {{date_document}}'].join('\n'),
+  },
+  {
+    code: 'RAPPORT_COLLECTIF', libelle: 'Rapport trimestriel du contrat collectif',
+    contenu: ['# Rapport trimestriel – contrat {{contrat}}', 'Souscripteur : {{souscripteur}}. Période : {{trimestre}} (du {{du}} au {{au}}).',
+      'Rapport anonyme : aucune donnée nominative ni médicale individuelle ; tout agrégat portant sur moins de {{seuil}} personnes est regroupé.',
+      '## Effectif couvert', '| | Début | Fin |', '| Adhérents | {{adherents_debut}} | {{adherents_fin}} |', '| Ayants droit | {{ayants_droit_debut}} | {{ayants_droit_fin}} |',
+      'Mouvements du trimestre : {{entrees}} entrée(s), {{sorties}} sortie(s), {{changements}} changement(s) de collège.',
+      '## Primes', 'Primes appelées sur le trimestre : {{appelees}} ; payées : {{payees}}.',
+      '## Consommation de soins', '| Grande famille de soins | Prestations | Montant pris en charge |', '{{#familles}}| {{famille}} | {{prestations}} | {{montant}} |', '{{/familles}}',
+      'Total pris en charge : {{consommation}}. Rapport sinistres / primes payées : {{sp}}.', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
     code: 'DECLARATION_TAXE', libelle: 'Déclaration de taxe sur primes',
