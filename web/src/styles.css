@@ -83,6 +83,8 @@ table.tableau { width: 100%; border-collapse: collapse; }
 .tableau tr.cliquable { cursor: pointer; }
 .tableau tr.cliquable:hover td { background: #f7f9fd; }
 .tableau tr.choisie td { background: #eef4fe; }
+.tableau tr.total td, .tableau tfoot td { font-weight: 600; background: #f7f9fd; }
+.defilement { overflow-x: auto; max-width: 100%; }
 .tableau .nombre { text-align: right; font-variant-numeric: tabular-nums; }
 .vide { color: var(--texte-doux); padding: 18px 4px; }
 .defile { overflow-x: auto; }

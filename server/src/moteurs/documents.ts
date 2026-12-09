@@ -87,9 +87,9 @@ const POLICE = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
 const POLICE_GRAS = require.resolve('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf');
 
 /** Mise en page PDF/A-3b (polices embarquées, profil de couleur, métadonnées XMP). */
-export async function rendrePdf(texte: string, meta: { titre: string; auteur: string; piedDePage: string; reference: string; date: Date }): Promise<Buffer> {
+export async function rendrePdf(texte: string, meta: { titre: string; auteur: string; piedDePage: string; reference: string; date: Date; paysage?: boolean; colonnesDroite?: number[] }): Promise<Buffer> {
   const doc = new PDFDocument({
-    pdfVersion: '1.7', subset: 'PDF/A-3b', tagged: true, lang: 'fr-FR', displayTitle: true, size: 'A4',
+    pdfVersion: '1.7', subset: 'PDF/A-3b', tagged: true, lang: 'fr-FR', displayTitle: true, size: 'A4', layout: meta.paysage ? 'landscape' : 'portrait',
     margins: { top: 56, bottom: 72, left: 56, right: 56 }, font: POLICE, bufferPages: true,
     info: { Title: meta.titre, Author: meta.auteur, Creator: 'Prospect Pro', CreationDate: meta.date },
   });
@@ -105,14 +105,19 @@ export async function rendrePdf(texte: string, meta: { titre: string; auteur: st
   const viderTableau = () => {
     if (!tableau.length) return;
     const n = Math.max(...tableau.map(l => l.length));
-    const col = largeur / n;
+    // Largeur de chaque colonne proportionnelle à son contenu le plus long (bornée), pour éviter les coupures
+    const poids = Array.from({ length: n }, (_, j) => Math.min(32, Math.max(5, ...tableau.map(l => (l[j] ?? '').length))));
+    const total = poids.reduce((a, b) => a + b, 0);
+    const largeurs = poids.map(w => largeur * w / total);
+    const x = (j: number) => doc.page.margins.left + largeurs.slice(0, j).reduce((a, b) => a + b, 0);
+    const droite = new Set(meta.colonnesDroite ?? []);
     tableau.forEach((cellules, i) => {
       const y = doc.y;
-      const hauteur = Math.max(...cellules.map(c => doc.font(i === 0 ? 'gras' : 'normal').fontSize(9).heightOfString(c, { width: col - 6 }))) + 6;
+      const hauteur = Math.max(...cellules.map((c, j) => doc.font(i === 0 ? 'gras' : 'normal').fontSize(9).heightOfString(c, { width: largeurs[j]! - 6 }))) + 6;
       if (y + hauteur > doc.page.height - doc.page.margins.bottom) doc.addPage();
       const y0 = doc.y;
       if (i === 0) doc.rect(doc.page.margins.left, y0, largeur, hauteur).fill('#eeeeee').fillColor('black');
-      cellules.forEach((c, j) => doc.font(i === 0 ? 'gras' : 'normal').fontSize(9).text(c, doc.page.margins.left + j * col + 3, y0 + 3, { width: col - 6 }));
+      cellules.forEach((c, j) => doc.font(i === 0 ? 'gras' : 'normal').fontSize(9).text(c, x(j) + 3, y0 + 3, { width: largeurs[j]! - 6, align: droite.has(j) ? 'right' : 'left' }));
       doc.moveTo(doc.page.margins.left, y0 + hauteur).lineTo(doc.page.margins.left + largeur, y0 + hauteur).lineWidth(0.5).stroke('#999999');
       doc.x = doc.page.margins.left;
       doc.y = y0 + hauteur;
@@ -218,6 +223,12 @@ export async function deposerPiece(q: Executant, acteur: Acteur, d: {
   return enregistrer(q, acteur, { id: randomUUID(), typeDocument: d.typeDocument, objet: d.objet, contenu: d.contenu, extension: f.ext, origine: 'DEPOSE', date: aujourdhui(), dateExpiration: d.dateExpiration });
 }
 
+/** Fichier produit par le système et archivé tel quel (ex. fichier des écritures d'un exercice clôturé, FIN-RG-133). */
+export async function archiverFichier(q: Executant, acteur: Acteur, d: { typeDocument: string; objet: { type: string; id: string }; contenu: Buffer; extension: string }): Promise<DocumentEnregistre> {
+  exiger(/^[a-z0-9]{2,5}$/.test(d.extension), 'EXTENSION_INVALIDE', 'Extension de fichier invalide');
+  return enregistrer(q, acteur, { id: randomUUID(), typeDocument: d.typeDocument, objet: d.objet, contenu: d.contenu, extension: d.extension, origine: 'PRODUIT', date: aujourdhui() });
+}
+
 /** Contrôle de lisibilité d'une pièce déposée (DIG-RG-003). Une pièce illisible est écartée et doit être redéposée. */
 export async function controlerLisibilite(q: Executant, acteur: Acteur, id: string, lisible: boolean, motif?: string) {
   const r = await q.query(`UPDATE document SET lisibilite_controlee = true, supprime_le = CASE WHEN $2 THEN NULL ELSE now() END
@@ -236,7 +247,7 @@ export async function lireDocument(q: Executant, acteur: Acteur, id: string): Pr
   if (empreinte(contenu) !== d.empreinte) throw new ErreurMetier('DOCUMENT_ALTERE', 'Le fichier ne correspond plus à son empreinte scellée', 500);
   await journaliser(q, { ...acteur.trace(), action: 'CONSULTATION', objetType: 'document', objetId: id });
   const ext = d.fichier_ref.split('.').pop();
-  return { document: d, contenu, type: ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg' };
+  return { document: d, contenu, type: ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'txt' ? 'text/plain; charset=utf-8' : ext === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'image/jpeg' };
 }
 
 /** Réimpression : le même original, compté comme copie (DIG-RG-001, indicateurs DIG-RG-006). */

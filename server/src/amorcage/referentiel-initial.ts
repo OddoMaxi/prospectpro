@@ -323,6 +323,7 @@ export const PARAMETRES: P[] = [
   ['COLLECTIF_TIERS_RESPONSABLE', 'Collectif des tiers responsables (recours à encaisser)', 'FIN', 'TEXTE', '4162'],
   ['FIN_LONGUEUR_AUXILIAIRES', 'Longueur des comptes auxiliaires', 'FIN', 'ENTIER', '10'],
   ['FIN_EXERCICES_OUVERTS_MAX', 'Exercices ouverts simultanément', 'FIN', 'ENTIER', '2'],
+  ['FIN_FICHIER_ECRITURES_SEPARATEUR', 'Fichier des écritures : séparateur des colonnes (| ou ; ou TAB)', 'FIN', 'TEXTE', '|'],
   ['FIN_COMPTE_RESULTAT_INSTANCE', 'Compte du résultat en instance d\'affectation (à-nouveaux, FIN-RG-066)', 'FIN', 'TEXTE', '1301'],
   ['FIN_IBNR_HISTORIQUE_EXERCICES', 'Sinistres non déclarés : exercices clôturés au-delà desquels le montant est fixé par l\'actuaire', 'FIN', 'ENTIER', '3'],
   ['SIN_IBNR_BASE', 'Sinistres non déclarés : assiette du forfait (PRIMES_ACQUISES ou SINISTRES)', 'FIN', 'TEXTE', 'PRIMES_ACQUISES'],
@@ -884,6 +885,11 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
     contenu: ['# Clôture définitive de l\'exercice {{exercice}}', 'Exercice du {{debut}} au {{fin}}. {{nature}} de l\'exercice : {{resultat}}, porté au compte {{compte_resultat}} (résultat en instance d\'affectation).',
       '## Bilan de clôture et à-nouveaux au {{ouverture}} (exercice {{suivant}})', '| Compte | Libellé | Report | Débit | Crédit |', '{{#comptes}}| {{numero}} | {{libelle}} | {{report}} | {{debit}} | {{credit}} |', '{{/comptes}}',
       'Les comptes de tiers sont repris en détail pour leurs écritures non lettrées ; les comptes de gestion ne sont pas reportés. Le bilan d\'ouverture est égal au bilan de clôture.', '---', 'Conakry, le {{date_document}}'].join('\n'),
+  },
+  {
+    code: 'RAPPORT_IMPORT_ECRITURES', libelle: 'Rapport d\'import d\'écritures',
+    contenu: ['# Import d\'écritures', '{{pieces}} pièce(s), {{lignes}} ligne(s), contrôlées sans anomalie et placées au brouillard ; elles suivent la validation des écritures manuelles.',
+      '| Journal | Date | Référence | Libellé | Montant |', '{{#detail}}| {{journal}} | {{date}} | {{reference}} | {{libelle}} | {{montant}} |', '{{/detail}}', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
     code: 'DECLARATION_TAXE', libelle: 'Déclaration de taxe sur primes',

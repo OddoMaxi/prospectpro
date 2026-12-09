@@ -18,7 +18,8 @@ import { ajouterJours } from '../../noyau/dates.js';
 import { journaliser } from '../../moteurs/audit.js';
 import { publier } from '../../moteurs/evenements.js';
 import { enregistrerOperation, soumettre } from '../../moteurs/validation.js';
-import { genererDocument } from '../../moteurs/documents.js';
+import { archiverFichier, genererDocument } from '../../moteurs/documents.js';
+import { fichierEcritures } from '../comptabilite/editions.js';
 import { entier, valeurParametre } from '../../moteurs/parametres.js';
 import { normaliserNumero } from '../comptabilite/plan.js';
 import { creerExercice } from '../comptabilite/exercices.js';
@@ -163,9 +164,12 @@ async function cloturerDefinitivement(q: Executant, acteur: Acteur, exerciceId: 
         [ecritureId, l.compteId, l.auxiliaireId, l.libelle, Math.max(0, l.solde), Math.max(0, -l.solde), l.echeance]);
     }
   }
+  // FIN-RG-133 : fichier des écritures de l'exercice archivé avec son empreinte
+  const fec = await fichierEcritures(q, e.code);
+  const archive = await archiverFichier(q, acteur, { typeDocument: 'FICHIER_ECRITURES', objet: { type: 'exercice', id: e.id }, contenu: fec.contenu, extension: 'txt' });
   await q.query(`UPDATE exercice SET statut = 'CLOTURE', cloture_le = now(), cloture_par = $2, resultat = $3, ecriture_a_nouveaux_id = $4, etat_cloture_document_id = $5 WHERE id = $1`,
     [e.id, valideur, c.resultat, ecritureId, etat.id]);
-  await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'exercice', objetId: e.id, apres: { statut: 'CLOTURE', resultat: c.resultat, aNouveaux: piece, lignes: lignes.length } });
+  await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'exercice', objetId: e.id, apres: { statut: 'CLOTURE', resultat: c.resultat, aNouveaux: piece, lignes: lignes.length, fichierEcritures: archive.id } });
   await publier(q, acteur, { type: 'CLOTURE_EXERCICE', objet: { type: 'exercice', id: e.id }, charge: { exercice: e.code, resultat: c.resultat }, cleIdempotence: `cloture-exercice:${e.code}` });
   return { exercice: e.code, resultat: c.resultat, aNouveaux: piece, lignes: lignes.length, suivant: suivant.code };
 }
@@ -182,7 +186,8 @@ enregistrerOperation(OPERATION_CLOTURE_EXERCICE, {
 export async function ficheExercice(q: Executant, code: string) {
   const c = await controlesCloture(q, code);
   const e = (await q.query(
-    `SELECT e.cloture_le, e.resultat, e.etat_cloture_document_id, x.numero_piece AS a_nouveaux, u.identifiant AS cloture_par
+    `SELECT e.cloture_le, e.resultat, e.etat_cloture_document_id, x.numero_piece AS a_nouveaux, u.identifiant AS cloture_par,
+            (SELECT d.id FROM document d WHERE d.objet_type = 'exercice' AND d.objet_id = e.id AND d.type_document = 'FICHIER_ECRITURES' AND d.supprime_le IS NULL LIMIT 1) AS fichier_ecritures_document_id
        FROM exercice e LEFT JOIN ecriture x ON x.id = e.ecriture_a_nouveaux_id LEFT JOIN utilisateur u ON u.id = e.cloture_par WHERE e.code = $1`, [code])).rows[0];
   return { ...c, ...e, resultat: e.resultat === null ? c.resultat : Number(e.resultat) };
 }

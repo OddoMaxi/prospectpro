@@ -3,7 +3,7 @@
  * FI-02 schémas comptables (FIN-RG-020, 021).
  */
 import { useState } from 'react';
-import { api, aujourdhui, date, dateHeure, montant } from '../../noyau/api';
+import { api, aujourdhui, date, dateHeure, montant, ouvrirFichier } from '../../noyau/api';
 import { Carte, Champ, Chargement, Message, MessageErreur, Modale, Onglets, Page, Statut, useAvis } from '../../noyau/composants';
 import { useAction, useDonnees } from '../../noyau/donnees';
 import { useSession } from '../../noyau/session';
@@ -22,26 +22,15 @@ const csv = (nom: string, entetes: string[], lignes: (string | number | null)[][
 // ---------------------------------------------------------------- FI-12
 
 interface Journal { code: string; libelle: string; type: string; mode: string; ferme: boolean; compte_tresorerie: string | null; pieces: number; systeme: boolean }
-type Edition = 'balance' | 'grand-livre';
 
 export function PageEditions() {
   const { peut } = useSession();
   const journaux = useDonnees<Journal[]>('/comptabilite/journaux');
-  const periodes = useDonnees<{ mois: string; statut: string }[]>('/periodes');
-  const [edition, setEdition] = useState<Edition>('balance');
-  const [du, setDu] = useState(debutAnnee());
-  const [au, setAu] = useState(aujourdhui());
-  const [compte, setCompte] = useState('');
   const [nouveau, setNouveau] = useState(false);
   const action = useAction();
   const { avis, Avis } = useAvis();
-  const balance = useDonnees<{ numero: string; libelle: string; debit: number; credit: number; solde: number }[]>(edition === 'balance' ? `/comptabilite/balance?du=${du}&au=${au}` : null);
-  const gl = useDonnees<{ date_comptable: string; numero_piece: string; journal: string; libelle: string; debit: number; credit: number; lettrage: string | null }[]>(
-    edition === 'grand-livre' && compte ? `/comptabilite/grand-livre?compte=${encodeURIComponent(compte)}&du=${du}&au=${au}` : null);
-  const provisoire = (periodes.donnees ?? []).some(p => p.mois >= du.slice(0, 7) && p.mois <= au.slice(0, 7) && p.statut !== 'CLOTUREE');
   const fermer = (j: Journal) => void action.executer(() => api('POST', `/journaux/${j.code}/fermeture`)).then(x => { if (x !== undefined) { avis(`Journal ${j.code} fermé pour l'avenir.`); void journaux.recharger(); } });
   const supprimer = (j: Journal) => void action.executer(() => api('DELETE', `/journaux/${j.code}`)).then(x => { if (x !== undefined) { avis(`Journal ${j.code} supprimé.`); void journaux.recharger(); } });
-  const totalD = (balance.donnees ?? []).reduce((s, l) => s + Number(l.debit), 0), totalC = (balance.donnees ?? []).reduce((s, l) => s + Number(l.credit), 0);
 
   return (
     <Page fil={['Comptabilité', 'Journaux et éditions']} titre="Journaux et éditions">
@@ -54,29 +43,88 @@ export function PageEditions() {
               <td>{j.ferme ? <Statut couleur="gris">Fermé</Statut> : <Statut couleur="vert">Ouvert</Statut>}</td>
               <td>{j.systeme ? <span className="doux">système</span> : peut('JOURNAUX_TIERS:PARAMETRER') && !j.ferme && (j.pieces ? <button className="lien" onClick={() => fermer(j)}>Fermer</button> : <button className="lien" onClick={() => supprimer(j)}>Supprimer</button>)}</td></tr>)}</tbody></table>}
       </Carte>
-      <Carte titre="Éditions" repere={2}>
-        <Onglets<Edition> actif={edition} choisir={setEdition} onglets={[{ code: 'balance', libelle: 'Balance générale' }, { code: 'grand-livre', libelle: 'Grand livre' }]} />
-        <div className="filtres">
-          <label>Du <input type="date" value={du} onChange={e => setDu(e.target.value)} /></label><label>au <input type="date" value={au} onChange={e => setAu(e.target.value)} /></label>
-          {edition === 'grand-livre' && <input value={compte} onChange={e => setCompte(e.target.value)} placeholder="N° de compte" />}
-          {provisoire && <Statut couleur="orange">Provisoire</Statut>}
-          {edition === 'balance' && balance.donnees && <button className="bouton secondaire petit" onClick={() => csv(`balance-${du}-${au}.csv`, ['Compte', 'Libellé', 'Débit', 'Crédit', 'Solde'], balance.donnees!.map(l => [l.numero, l.libelle, l.debit, l.credit, l.solde]))}>Excel (CSV)</button>}
-          {edition === 'grand-livre' && gl.donnees && <button className="bouton secondaire petit" onClick={() => csv(`grand-livre-${compte}.csv`, ['Date', 'Pièce', 'Journal', 'Libellé', 'Débit', 'Crédit', 'Lettrage'], gl.donnees!.map(l => [l.date_comptable.slice(0, 10), l.numero_piece, l.journal, l.libelle, l.debit, l.credit, l.lettrage]))}>Excel (CSV)</button>}
-        </div>
-        {edition === 'balance' && (balance.chargement ? <Chargement /> : <MessageErreur erreur={balance.erreur} />)}
-        {edition === 'balance' && balance.donnees && <table className="tableau"><thead><tr><th>Compte</th><th>Libellé</th><th className="nombre">Débit</th><th className="nombre">Crédit</th><th className="nombre">Solde débiteur</th><th className="nombre">Solde créditeur</th></tr></thead>
-          <tbody>{balance.donnees.map(l => <tr key={l.numero}><td className="code">{l.numero}</td><td>{l.libelle}</td><td className="nombre">{montant(l.debit)}</td><td className="nombre">{montant(l.credit)}</td>
-            <td className="nombre">{Number(l.solde) > 0 ? montant(l.solde) : ''}</td><td className="nombre">{Number(l.solde) < 0 ? montant(-l.solde) : ''}</td></tr>)}</tbody>
-          <tfoot><tr><td colSpan={2}>Totaux {totalD !== totalC && <Statut couleur="rouge">Déséquilibre</Statut>}</td><td className="nombre">{montant(totalD)}</td><td className="nombre">{montant(totalC)}</td><td colSpan={2} /></tr></tfoot></table>}
-        {edition === 'grand-livre' && (!compte ? <div className="vide">Saisissez un numéro de compte.</div> : gl.chargement ? <Chargement /> : gl.erreur ? <MessageErreur erreur={gl.erreur} /> :
-          <table className="tableau"><thead><tr><th>Date</th><th>Pièce</th><th>Journal</th><th>Libellé</th><th className="nombre">Débit</th><th className="nombre">Crédit</th><th>Lettrage</th></tr></thead>
-            <tbody>{gl.donnees?.map((l, i) => <tr key={i}><td>{date(l.date_comptable)}</td><td className="code">{l.numero_piece}</td><td>{l.journal}</td><td>{l.libelle}</td>
-              <td className="nombre">{Number(l.debit) ? montant(l.debit) : ''}</td><td className="nombre">{Number(l.credit) ? montant(l.credit) : ''}</td><td className="code">{l.lettrage ?? ''}</td></tr>)}</tbody></table>)}
-      </Carte>
+      <Editions />
       <Message>Un journal automatique ne reçoit que des écritures générées ; un journal manuel, que des saisies validées. Toute édition porte « provisoire » tant que la période n'est pas clôturée <span className="repere">3</span>.</Message>
       {nouveau && <NouveauJournal fermer={() => setNouveau(false)} apres={m => { setNouveau(false); avis(m); void journaux.recharger(); }} />}
       <Avis />
     </Page>
+  );
+}
+
+// ---------------------------------------------------------------- éditions (§ 11.20, FIN-RG-120, 132, 133)
+
+interface Colonne { cle: string; libelle: string; nombre?: boolean }
+interface EditionCalculee { code: string; titre: string; sousTitre: string; provisoire: boolean; colonnes: Colonne[]; lignes: Record<string, string | number | null>[]; totaux: Record<string, string | number | null> | null }
+const FILTRES: Record<string, ('journal' | 'compte' | 'collectif' | 'auxiliaire' | 'lettrees' | 'comparatif')[]> = {
+  brouillard: ['journal'], journal: ['journal'], centralisateur: [], 'grand-livre': ['compte', 'lettrees'], 'grand-livre-tiers': ['collectif', 'auxiliaire', 'lettrees'],
+  balance: ['comparatif'], 'balance-tiers': ['collectif'], 'balance-agee': ['collectif'], echeancier: [], extrait: ['auxiliaire'], comptes: [], tiers: [],
+};
+
+function Editions() {
+  const { peut } = useSession();
+  const liste = useDonnees<{ code: string; titre: string }[]>('/comptabilite/editions');
+  const [code, setCode] = useState('balance');
+  const [f, setF] = useState({ du: debutAnnee(), au: aujourdhui(), journal: '', compte: '', collectif: '', auxiliaire: '', lettrees: true, comparatif: false });
+  const [importer, setImporter] = useState(false);
+  const champs = FILTRES[code] ?? [];
+  const requis = code === 'extrait' && !f.auxiliaire;
+  const params = new URLSearchParams({ du: f.du, au: f.au });
+  if (champs.includes('journal') && f.journal) params.set('journal', f.journal);
+  if (champs.includes('compte') && f.compte) params.set('compte', f.compte);
+  if (champs.includes('collectif') && f.collectif) params.set('collectif', f.collectif);
+  if (champs.includes('auxiliaire') && f.auxiliaire) params.set('auxiliaire', f.auxiliaire);
+  if (champs.includes('lettrees') && !f.lettrees) params.set('lettrees', 'non');
+  if (champs.includes('comparatif') && f.comparatif) params.set('comparatif', 'oui');
+  const chemin = `/comptabilite/editions/${code}?${params}`;
+  const e = useDonnees<EditionCalculee>(requis ? null : chemin);
+  const exporter = (format: 'pdf' | 'xlsx') => void ouvrirFichier('GET', `${chemin}&format=${format}`, undefined, `${code}-${f.au}.${format}`);
+  const cellule = (c: Colonne, v: string | number | null | undefined) => v === null || v === undefined || v === '' ? '' : c.nombre ? montant(v) : String(v);
+  const exercice = f.au.slice(0, 4);
+  return (
+    <Carte titre="Éditions" repere={2} actions={<>
+      <button className="bouton secondaire petit" onClick={() => void ouvrirFichier('GET', `/comptabilite/exercices/${exercice}/fichier-ecritures`, undefined, `ecritures-${exercice}.txt`)}>Fichier des écritures {exercice}</button>
+      {peut('ECRITURE_MANUELLE:CREER') && <button className="bouton secondaire petit" onClick={() => setImporter(true)}>Importer des écritures</button>}</>}>
+      <div className="filtres">
+        <select value={code} onChange={x => setCode(x.target.value)}>{(liste.donnees ?? []).map(x => <option key={x.code} value={x.code}>{x.titre}</option>)}</select>
+        <label>Du <input type="date" value={f.du} onChange={x => setF({ ...f, du: x.target.value })} /></label><label>au <input type="date" value={f.au} onChange={x => setF({ ...f, au: x.target.value })} /></label>
+        {champs.includes('journal') && <input value={f.journal} onChange={x => setF({ ...f, journal: x.target.value.toUpperCase() })} placeholder="Journal (tous)" size={8} />}
+        {champs.includes('compte') && <input value={f.compte} onChange={x => setF({ ...f, compte: x.target.value })} placeholder="Compte (tous)" size={10} />}
+        {champs.includes('collectif') && <input value={f.collectif} onChange={x => setF({ ...f, collectif: x.target.value })} placeholder="Collectif (tous)" size={10} />}
+        {champs.includes('auxiliaire') && <input value={f.auxiliaire} onChange={x => setF({ ...f, auxiliaire: x.target.value })} placeholder={code === 'extrait' ? 'Compte auxiliaire' : 'Auxiliaire (tous)'} size={12} />}
+        {champs.includes('lettrees') && <label><input type="checkbox" checked={f.lettrees} onChange={x => setF({ ...f, lettrees: x.target.checked })} /> écritures lettrées</label>}
+        {champs.includes('comparatif') && <label><input type="checkbox" checked={f.comparatif} onChange={x => setF({ ...f, comparatif: x.target.checked })} /> comparatif N-1</label>}
+        {e.donnees?.provisoire && <Statut couleur="orange">Provisoire</Statut>}
+        {e.donnees && <><button className="bouton secondaire petit" onClick={() => exporter('pdf')}>PDF</button><button className="bouton secondaire petit" onClick={() => exporter('xlsx')}>Excel</button></>}
+      </div>
+      {requis ? <div className="vide">Saisissez le compte auxiliaire du tiers.</div> : e.chargement ? <Chargement /> : e.erreur ? <MessageErreur erreur={e.erreur} /> : e.donnees && <>
+        <p className="doux">{e.donnees.sousTitre}</p>
+        {e.donnees.lignes.length === 0 ? <div className="vide">Aucune ligne.</div> :
+          <div className="defilement"><table className="tableau"><thead><tr>{e.donnees.colonnes.map(c => <th key={c.cle} className={c.nombre ? 'nombre' : undefined}>{c.libelle}</th>)}</tr></thead>
+            <tbody>{e.donnees.lignes.slice(0, 1000).map((l, i) => <tr key={i} className={String(l.libelle ?? '').startsWith('Total') ? 'total' : undefined}>
+              {e.donnees!.colonnes.map(c => <td key={c.cle} className={c.nombre ? 'nombre' : undefined}>{cellule(c, l[c.cle])}</td>)}</tr>)}</tbody>
+            {e.donnees.totaux && <tfoot><tr>{e.donnees.colonnes.map((c, i) => <td key={c.cle} className={c.nombre ? 'nombre' : undefined}>{cellule(c, e.donnees!.totaux![c.cle] ?? (i === 0 ? e.donnees!.totaux!.libelle : null))}</td>)}</tr></tfoot>}
+          </table></div>}
+        {e.donnees.lignes.length > 1000 && <Message>Affichage limité aux 1 000 premières lignes : l'export PDF ou Excel contient l'édition complète.</Message>}
+      </>}
+      {importer && <ImportEcritures fermer={() => setImporter(false)} />}
+    </Carte>
+  );
+}
+
+function ImportEcritures({ fermer }: { fermer: () => void }) {
+  const [texte, setTexte] = useState('');
+  const [r, setR] = useState<{ importees: number; anomalies: { ligne: number; piece: string; message: string }[] } | null>(null);
+  const a = useAction();
+  return (
+    <Modale titre="Importer des écritures" fermer={fermer}>
+      <p className="doux">Fichier texte séparé par « ; » avec une ligne d'en-tête : journal ; date (AAAA-MM-JJ) ; référence ; libellé ; compte ; auxiliaire ; libellé de ligne ; débit ; crédit ; échéance.
+        Une pièce = journal + date + référence. À la moindre anomalie, rien n'est importé ; sinon les pièces passent au brouillard et suivent la validation habituelle.</p>
+      <Champ libelle="Fichier"><input type="file" accept=".csv,.txt" onChange={x => { const fi = x.target.files?.[0]; if (fi) void fi.text().then(setTexte); }} /></Champ>
+      <MessageErreur erreur={a.erreur} />
+      {r && (r.anomalies.length ? <Message type="erreur" titre="Import refusé : anomalies"><ul>{r.anomalies.map((x, i) => <li key={i}>Ligne {x.ligne} ({x.piece.replace(/\|/g, ' · ')}) : {x.message}</li>)}</ul></Message>
+        : <Message type="succes">{r.importees} pièce(s) importée(s) au brouillard, en attente de validation.</Message>)}
+      <div className="boutons"><button className="bouton" disabled={!texte || a.enCours} onClick={() => void a.executer(() => api<typeof r>('POST', '/comptabilite/import-ecritures', { texte })).then(x => { if (x) setR(x); })}>Contrôler et importer</button></div>
+    </Modale>
   );
 }
 

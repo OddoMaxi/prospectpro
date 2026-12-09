@@ -7,6 +7,8 @@ import { creerExercice, listerExercices } from '../modules/comptabilite/exercice
 import { listerSchemas, proposerSchema, REGLES } from '../modules/comptabilite/schemas.js';
 import { delettrer, lettrerManuellement, proposerExtourne, verifierScellement } from '../modules/comptabilite/moteur.js';
 import { balanceAuxiliaire, balanceGenerale, grandLivre, lirePiece, rechercherPieces } from '../modules/comptabilite/etats.js';
+import { EDITIONS, edition, editionPdf, editionXlsx, fichierEcritures, importerEcritures } from '../modules/comptabilite/editions.js';
+import { journaliser } from '../moteurs/audit.js';
 import { droit, ecrire } from './socle.js';
 
 const uuid = z.string().uuid();
@@ -75,6 +77,29 @@ export function routesComptabilite(): Router {
   r.delete('/comptabilite/lettrages/:code', droit('JOURNAUX_TIERS', 'CREER'), async (req, res) => {
     await ecrire(req, q => delettrer(q, req.acteur, String(req.params.code)));
     res.status(204).end();
+  });
+  // § 11.20, FIN-RG-120 : éditions reproductibles, provisoires tant que la période n'est pas clôturée, en PDF et Excel
+  r.get('/comptabilite/editions', consulter, (_req, res) => { res.json(Object.entries(EDITIONS).map(([code, titre]) => ({ code, titre }))); });
+  r.get('/comptabilite/editions/:code', consulter, async (req, res) => {
+    const f = z.object({ du: date.optional(), au: date.optional(), journal: z.string().max(10).optional(), compte: z.string().max(20).optional(), collectif: z.string().max(20).optional(),
+      auxiliaire: z.string().max(30).optional(), lettrees: z.enum(['oui', 'non']).optional(), comparatif: z.enum(['oui', 'non']).optional(), format: z.enum(['json', 'pdf', 'xlsx']).default('json') }).parse(req.query);
+    const e = await edition(getPool(), String(req.params.code), { ...f, lettrees: f.lettrees === undefined ? undefined : f.lettrees === 'oui', comparatif: f.comparatif === 'oui' });
+    if (f.format === 'json') { res.json(e); return; }
+    await journaliser(getPool(), { ...req.acteur.trace(), action: 'CONSULTATION', objetType: 'edition', objetId: null, apres: { edition: e.code, format: f.format, filtres: f } });
+    const nom = `${e.code}-${(f.au ?? aujourdhui())}${e.provisoire ? '-provisoire' : ''}`;
+    if (f.format === 'pdf') res.type('application/pdf').attachment(`${nom}.pdf`).send(await editionPdf(getPool(), e));
+    else res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment(`${nom}.xlsx`).send(editionXlsx(e));
+  });
+  // FIN-RG-133 : fichier des écritures de l'exercice (commissaires aux comptes, autorités)
+  r.get('/comptabilite/exercices/:code/fichier-ecritures', consulter, async (req, res) => {
+    const f = await fichierEcritures(getPool(), z.string().regex(/^\d{4}$/).parse(req.params.code));
+    await journaliser(getPool(), { ...req.acteur.trace(), action: 'CONSULTATION', objetType: 'fichier_ecritures', objetId: null, apres: { exercice: req.params.code, lignes: f.lignes } });
+    res.type('text/plain; charset=utf-8').attachment(f.nom).send(f.contenu);
+  });
+  // FIN-RG-132 : import d'écritures contrôlé, au brouillard
+  r.post('/comptabilite/import-ecritures', droit('ECRITURE_MANUELLE', 'CREER'), async (req, res) => {
+    const { texte } = z.object({ texte: z.string().min(1).max(900_000) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => importerEcritures(q, req.acteur, texte)));
   });
   r.get('/comptabilite/scellement/verification', consulter, async (_req, res) => { res.json(await verifierScellement(getPool())); });
   return r;

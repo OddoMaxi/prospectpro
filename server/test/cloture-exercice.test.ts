@@ -68,6 +68,9 @@ describe('Clôtures et sinistres non déclarés (FIN-RG-062, 064)', () => {
     const f = await ficheExercice(getPool(), String(AN));
     expect(f.statut).toBe('CLOTURE');
     expect(f.a_nouveaux).toMatch(new RegExp(`^AN${SUIVANT}`));
+    // FIN-RG-133 : fichier des écritures de l'exercice archivé à la clôture
+    const fec = (await getPool().query(`SELECT fichier_ref FROM document WHERE id = $1`, [f.fichier_ecritures_document_id])).rows[0];
+    expect(fec.fichier_ref).toMatch(/\.txt$/);
     const avant = await soldes(`${AN}-01-01`, `${AN}-12-31`);
     const an = await soldes(`${SUIVANT}-01-01`, `${SUIVANT}-01-01`, 'AN');
     // Comptes de bilan repris à l'identique (par auxiliaire pour les tiers) ; gestion non reportée ; résultat en instance d'affectation
