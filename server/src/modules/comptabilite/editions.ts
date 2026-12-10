@@ -29,7 +29,7 @@ export interface Edition {
   code: string; titre: string; sousTitre: string; provisoire: boolean; etablieLe: string;
   colonnes: Colonne[]; lignes: Record<string, Valeur>[]; totaux: Record<string, Valeur> | null;
 }
-export interface Filtres { du?: string; au?: string; journal?: string; compte?: string; collectif?: string; auxiliaire?: string; lettrees?: boolean; comparatif?: boolean }
+export interface Filtres { du?: string; au?: string; journal?: string; compte?: string; collectif?: string; auxiliaire?: string; lettrees?: boolean; comparatif?: boolean; plan?: string; section?: string }
 
 const fr = (d: string) => d.slice(0, 10).split('-').reverse().join('/');
 const n = (v: unknown) => Number(v ?? 0);
@@ -41,6 +41,7 @@ export const EDITIONS: Record<string, string> = {
   brouillard: 'Brouillard', journal: 'Journal', centralisateur: 'Journal centralisateur', 'grand-livre': 'Grand livre général', 'grand-livre-tiers': 'Grand livre des tiers',
   balance: 'Balance générale', 'balance-tiers': 'Balance des tiers', 'balance-agee': 'Balance âgée des tiers', echeancier: 'Échéancier', extrait: 'Extrait de compte',
   comptes: 'Plan de comptes', tiers: 'Tiers comptables',
+  'balance-analytique': 'Balance analytique', 'grand-livre-analytique': 'Grand livre analytique',
 };
 
 function intervalle(f: Filtres) {
@@ -59,6 +60,12 @@ async function provisoire(q: Executant, du: string, au: string) {
 /** Début de l'exercice contenant la date (les reports d'un grand livre partent de ses à-nouveaux). */
 async function debutExercice(q: Executant, date: string) {
   return (await q.query<{ d: string }>(`SELECT date_debut::text AS d FROM exercice WHERE $1::date BETWEEN date_debut AND date_fin AND supprime_le IS NULL`, [date])).rows[0]?.d ?? `${date.slice(0, 4)}-01-01`;
+}
+
+async function planDe(q: Executant, code = 'PRODUIT') {
+  const p = (await q.query<{ id: string; libelle: string }>('SELECT id, libelle FROM plan_analytique WHERE code = $1 AND supprime_le IS NULL', [code])).rows[0];
+  if (!p) throw nonTrouve(`Plan analytique ${code}`);
+  return p;
 }
 
 const somme = (lignes: Record<string, Valeur>[], cles: string[]) => Object.fromEntries(cles.map(k => [k, lignes.reduce((s, l) => s + (typeof l[k] === 'number' ? l[k] as number : 0), 0)]));
@@ -159,6 +166,63 @@ export async function edition(q: Executant, code: string, f: Filtres): Promise<E
         { cle: 'credit', libelle: 'Crédit', nombre: true }, { cle: 'solde_debiteur', libelle: 'Solde débiteur', nombre: true }, { cle: 'solde_crediteur', libelle: 'Solde créditeur', nombre: true },
         ...(f.comparatif ? [{ cle: 'n1', libelle: 'Solde N-1', nombre: true }] : [])], lignes,
         totaux: { libelle: 'Total', ...somme(lignes, ['report', 'debit', 'credit', 'solde_debiteur', 'solde_crediteur', ...(f.comparatif ? ['n1'] : [])]) } };
+    }
+    case 'balance-analytique': {
+      // FIN-RG-080 à 082 : charges et produits par section d'un plan ; les sections totales cumulent leurs descendantes
+      const plan = await planDe(q, f.plan);
+      const sections = (await q.query<{ id: string; code: string; libelle: string; type: string; parent_id: string | null; attente: boolean }>(
+        'SELECT id, code, libelle, type, parent_id, attente FROM section WHERE plan_id = $1 AND supprime_le IS NULL', [plan.id])).rows;
+      const m = new Map((await q.query<{ section_id: string; charges: string; produits: string; autres: string }>(
+        `SELECT la.section_id, COALESCE(sum(la.montant) FILTER (WHERE c.classe = '6'), 0)::bigint AS charges, COALESCE(-sum(la.montant) FILTER (WHERE c.classe = '7'), 0)::bigint AS produits,
+                COALESCE(sum(la.montant) FILTER (WHERE c.classe NOT IN ('6', '7')), 0)::bigint AS autres
+           FROM ligne_analytique la JOIN ligne_ecriture l ON l.id = la.ligne_ecriture_id JOIN ecriture e ON e.id = l.ecriture_id JOIN compte c ON c.id = l.compte_id
+          WHERE la.supprime_le IS NULL AND la.plan_id = $1 AND ${VALIDEE} AND e.date_comptable BETWEEN $2 AND $3 GROUP BY 1`, [plan.id, du, au])).rows.map(x => [x.section_id, x]));
+      const enfants = (id: string | null) => sections.filter(x => x.parent_id === id).sort((a, b) => Number(b.attente) - Number(a.attente) || a.code.localeCompare(b.code));
+      const cumul = (id: string): [number, number] => {
+        const x = m.get(id); let ch = n(x?.charges) + n(x?.autres), pr = n(x?.produits);
+        for (const e of enfants(id)) { const [c, p2] = cumul(e.id); ch += c; pr += p2; }
+        return [ch, pr];
+      };
+      const lignes: Record<string, Valeur>[] = [];
+      const parcourir = (id: string | null, niveau: number) => {
+        for (const x of enfants(id)) {
+          const [ch, pr] = cumul(x.id);
+          if (ch || pr || x.type === 'TOTAL') lignes.push({ section: `${'  '.repeat(niveau)}${x.code}`, libelle: x.libelle + (x.type === 'TOTAL' ? ' (total)' : ''), charges: ch, produits: pr, resultat: pr - ch });
+          parcourir(x.id, niveau + 1);
+        }
+      };
+      parcourir(null, 0);
+      const racines = enfants(null).map(x => cumul(x.id));
+      const charges = racines.reduce((a, x) => a + x[0], 0), produits = racines.reduce((a, x) => a + x[1], 0);
+      return { ...base, sousTitre: `Plan ${plan.libelle}, ${periode} : charges (classe 6) et produits (classe 7) ventilés`, colonnes: [
+        { cle: 'section', libelle: 'Section' }, { cle: 'libelle', libelle: 'Libellé' }, { cle: 'charges', libelle: 'Charges', nombre: true }, { cle: 'produits', libelle: 'Produits', nombre: true },
+        { cle: 'resultat', libelle: 'Résultat', nombre: true }], lignes, totaux: { libelle: 'Total du plan', charges, produits, resultat: produits - charges } };
+    }
+    case 'grand-livre-analytique': {
+      const plan = await planDe(q, f.plan);
+      const r = (await q.query<{ section: string; section_libelle: string; date: string; piece: string; journal: string; compte: string; libelle: string; montant: string; origine: string }>(
+        `SELECT s.code AS section, s.libelle AS section_libelle, e.date_comptable::text AS date, e.numero_piece AS piece, j.code AS journal, c.numero AS compte, l.libelle, la.montant, la.origine
+           FROM ligne_analytique la JOIN section s ON s.id = la.section_id JOIN ligne_ecriture l ON l.id = la.ligne_ecriture_id JOIN ecriture e ON e.id = l.ecriture_id
+           JOIN journal j ON j.id = e.journal_id JOIN compte c ON c.id = l.compte_id
+          WHERE la.supprime_le IS NULL AND la.plan_id = $1 AND ${VALIDEE} AND e.date_comptable BETWEEN $2 AND $3 AND ($4::text IS NULL OR s.code = $4)
+          ORDER BY s.code, e.date_comptable, e.rang, l.id`, [plan.id, du, au, f.section ?? null])).rows;
+      const lignes: Record<string, Valeur>[] = [];
+      let totalD = 0, totalC = 0;
+      for (const code of [...new Set(r.map(x => x.section))]) {
+        const mv = r.filter(x => x.section === code);
+        let d = 0, c = 0;
+        for (const x of mv) {
+          const debit = Math.max(n(x.montant), 0), credit = Math.max(-n(x.montant), 0);
+          d += debit; c += credit;
+          lignes.push({ section: code, date: fr(x.date), piece: x.piece, compte: x.compte, libelle: x.origine === 'ATTENTE' ? `${x.libelle} (attente)` : x.libelle, debit, credit, solde: d - c });
+        }
+        lignes.push({ section: code, date: null, piece: null, compte: null, libelle: `Total ${code} ${mv[0]!.section_libelle}`, debit: d, credit: c, solde: d - c });
+        totalD += d; totalC += c;
+      }
+      return { ...base, sousTitre: `Plan ${plan.libelle}${f.section ? `, section ${f.section}` : ''}, ${periode}`, colonnes: [
+        { cle: 'section', libelle: 'Section' }, { cle: 'date', libelle: 'Date' }, { cle: 'piece', libelle: 'Pièce' }, { cle: 'compte', libelle: 'Compte' }, { cle: 'libelle', libelle: 'Libellé' },
+        { cle: 'debit', libelle: 'Débit', nombre: true }, { cle: 'credit', libelle: 'Crédit', nombre: true }, { cle: 'solde', libelle: 'Solde', nombre: true }],
+        lignes, totaux: { libelle: 'Total général', debit: totalD, credit: totalC, solde: totalD - totalC } };
     }
     case 'balance-tiers': {
       const debut = await debutExercice(q, au);

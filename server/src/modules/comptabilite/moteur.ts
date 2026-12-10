@@ -10,6 +10,7 @@
  * - Lettrage automatique des comptes de tiers soldés par l'événement (quittance et règlement).
  * - Scellement par lots chaînés, en différé (FIN-RG-023).
  */
+import { extournerVentilation, ventiler, type ContexteAnalytique, type PartContexte } from './analytique.js';
 import { createHash } from 'node:crypto';
 import { getPool, type Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
@@ -21,7 +22,11 @@ import { enregistrerOperation, soumettre } from '../../moteurs/validation.js';
 import { dateComptable } from './exercices.js';
 
 /** Compte déterminé par le module métier pour une règle du schéma. */
-export interface CompteResolu { compteId: string; auxiliaireId?: string | null; montant?: number; libelle?: string; echeance?: string; codeTaxeId?: string }
+export interface CompteResolu {
+  compteId: string; auxiliaireId?: string | null; montant?: number; libelle?: string; echeance?: string; codeTaxeId?: string;
+  /** FIN-RG-082 : contexte analytique propre à la ligne, ou parts rattachées chacune à son contexte (ex. dotation bien par bien). */
+  analytique?: ContexteAnalytique; parts?: PartContexte[];
+}
 
 export interface Evenement {
   codeEvt: string;
@@ -38,6 +43,8 @@ export interface Evenement {
   /** Journal de trésorerie effectif (banque, opérateur, caisse) quand le schéma vise un journal de trésorerie générique. */
   journalTresorerie?: string;
   origine?: 'EVENEMENT' | 'SAISIE' | 'EXTOURNE' | 'A_NOUVEAU';
+  /** FIN-RG-082 : contexte analytique de l'événement (police, sinistre, produit, bureau, prestataire, service). */
+  analytique?: ContexteAnalytique;
 }
 
 export interface EcritureGeneree { id: string; numero: string; journal: string; lignes: number }
@@ -71,7 +78,7 @@ export async function numeroPiece(q: Executant, journal: string, exercice: strin
 
 interface Schema { id: string; journal_id: string; journal: string; type_journal: string; libelle_modele: string }
 interface LigneSchema { rang: number; compte_id: string | null; compte_regle: string | null; sens: 'D' | 'C'; formule_montant: string }
-interface LigneCalculee { compteId: string; auxiliaireId: string | null; libelle: string; debit: number; credit: number; echeance: string | null; codeTaxeId: string | null }
+interface LigneCalculee { compteId: string; auxiliaireId: string | null; libelle: string; debit: number; credit: number; echeance: string | null; codeTaxeId: string | null; contexte?: ContexteAnalytique; parts?: PartContexte[] }
 
 /** Schémas en vigueur pour un événement (un par journal), à la date de l'opération. */
 async function schemasEnVigueur(q: Executant, codeEvt: string, date: string): Promise<Schema[]> {
@@ -123,6 +130,7 @@ export async function comptabiliser(q: Executant, acteur: Acteur, ev: Evenement)
         lignes.push({
           compteId: c.compteId, auxiliaireId: c.auxiliaireId ?? null, libelle: (c.libelle ?? libelle).slice(0, 200),
           debit: sens === 'D' ? Math.abs(montant) : 0, credit: sens === 'C' ? Math.abs(montant) : 0, echeance: c.echeance ?? null, codeTaxeId: c.codeTaxeId ?? null,
+          contexte: c.analytique, parts: c.parts,
         });
       }
     }
@@ -152,6 +160,14 @@ export async function comptabiliser(q: Executant, acteur: Acteur, ev: Evenement)
     generees.push({ id: ecritureId, numero, journal: journalCode, lignes: lignes.length });
   }
   exiger(generees.length, 'AUCUNE_ECRITURE', `${ev.codeEvt} : aucun montant à comptabiliser`, 422);
+  // FIN-RG-082 : ventilation analytique automatique des lignes de charges et de produits ; à défaut de contexte explicite,
+  // la police citée au libellé de l'événement (émissions, annulations, avenants, renouvellements, régularisations) le fournit
+  let contexte = ev.analytique;
+  if (!contexte && ev.libelle?.police) {
+    const p = (await q.query<{ id: string }>('SELECT id FROM police WHERE numero = $1', [String(ev.libelle.police)])).rows[0];
+    if (p) contexte = { policeId: p.id };
+  }
+  await ventiler(q, idsLignes.map(({ id, l }) => ({ id, compteId: l.compteId, debit: l.debit, credit: l.credit, contexte: l.contexte, parts: l.parts })), contexte);
 
   // FIN-RG-026 : lettrage automatique de chaque compte de tiers soldé par l'événement (ex. quittance et son règlement)
   const parAuxiliaire = new Map<string, { ids: string[]; solde: number }>();
@@ -215,9 +231,17 @@ export async function extourner(q: Executant, acteur: Acteur, ecritureId: string
     `INSERT INTO ecriture (numero_piece, journal_id, date_comptable, date_origine, libelle, reference, origine, evenement_id, statut, extourne_de_id, piece_justificative_id, valide_par, valide_le)
      VALUES ($1,$2,$3,$4,$5,$6,'EXTOURNE',$7,'VALIDEE',$8,$9,$10, now()) RETURNING id`,
     [numero, e.journal_id, dc.date, dc.origine, `Extourne ${e.numero_piece} – ${motif}`.slice(0, 200), `EXT ${e.numero_piece}`.slice(0, 60), e.evenement_id, ecritureId, e.piece_justificative_id, acteur.utilisateurId]);
-  const r = await q.query(
-    `INSERT INTO ligne_ecriture (ecriture_id, compte_id, compte_auxiliaire_id, libelle, debit, credit, echeance, code_taxe_id)
-     SELECT $2, compte_id, compte_auxiliaire_id, left('Extourne – ' || libelle, 200), credit, debit, echeance, code_taxe_id FROM ligne_ecriture WHERE ecriture_id = $1`, [ecritureId, n.rows[0]!.id]);
+  // Lignes inverses, une à une : la ventilation analytique de chaque ligne est inversée sur sa contrepartie
+  const origine = (await q.query<{ id: string }>('SELECT id FROM ligne_ecriture WHERE ecriture_id = $1 ORDER BY id', [ecritureId])).rows;
+  const correspondances: { origine: string; extourne: string }[] = [];
+  for (const o of origine) {
+    const x = await q.query<{ id: string }>(
+      `INSERT INTO ligne_ecriture (ecriture_id, compte_id, compte_auxiliaire_id, libelle, debit, credit, echeance, code_taxe_id)
+       SELECT $2, compte_id, compte_auxiliaire_id, left('Extourne – ' || libelle, 200), credit, debit, echeance, code_taxe_id FROM ligne_ecriture WHERE id = $1 RETURNING id`, [o.id, n.rows[0]!.id]);
+    correspondances.push({ origine: o.id, extourne: x.rows[0]!.id });
+  }
+  await extournerVentilation(q, correspondances);
+  const r = { rowCount: correspondances.length };
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'ecriture', objetId: n.rows[0]!.id, apres: { extourne_de: e.numero_piece, motif } });
   return { id: n.rows[0]!.id, numero, journal: e.code, lignes: r.rowCount ?? 0 };
 }

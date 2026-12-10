@@ -55,16 +55,18 @@ export function PageEditions() {
 
 interface Colonne { cle: string; libelle: string; nombre?: boolean }
 interface EditionCalculee { code: string; titre: string; sousTitre: string; provisoire: boolean; colonnes: Colonne[]; lignes: Record<string, string | number | null>[]; totaux: Record<string, string | number | null> | null }
-const FILTRES: Record<string, ('journal' | 'compte' | 'collectif' | 'auxiliaire' | 'lettrees' | 'comparatif')[]> = {
+const FILTRES: Record<string, ('journal' | 'compte' | 'collectif' | 'auxiliaire' | 'lettrees' | 'comparatif' | 'plan' | 'section')[]> = {
   brouillard: ['journal'], journal: ['journal'], centralisateur: [], 'grand-livre': ['compte', 'lettrees'], 'grand-livre-tiers': ['collectif', 'auxiliaire', 'lettrees'],
   balance: ['comparatif'], 'balance-tiers': ['collectif'], 'balance-agee': ['collectif'], echeancier: [], extrait: ['auxiliaire'], comptes: [], tiers: [],
+  'balance-analytique': ['plan'], 'grand-livre-analytique': ['plan', 'section'],
 };
+const PLANS = [['PRODUIT', 'Produit'], ['BRANCHE', 'Branche BCRG'], ['BUREAU', 'Bureau direct'], ['SERVICE', 'Département et service'], ['PRESTATAIRE', 'Prestataire']];
 
 function Editions() {
   const { peut } = useSession();
   const liste = useDonnees<{ code: string; titre: string }[]>('/comptabilite/editions');
   const [code, setCode] = useState('balance');
-  const [f, setF] = useState({ du: debutAnnee(), au: aujourdhui(), journal: '', compte: '', collectif: '', auxiliaire: '', lettrees: true, comparatif: false });
+  const [f, setF] = useState({ du: debutAnnee(), au: aujourdhui(), journal: '', compte: '', collectif: '', auxiliaire: '', lettrees: true, comparatif: false, plan: 'PRODUIT', section: '' });
   const [importer, setImporter] = useState(false);
   const champs = FILTRES[code] ?? [];
   const requis = code === 'extrait' && !f.auxiliaire;
@@ -75,6 +77,8 @@ function Editions() {
   if (champs.includes('auxiliaire') && f.auxiliaire) params.set('auxiliaire', f.auxiliaire);
   if (champs.includes('lettrees') && !f.lettrees) params.set('lettrees', 'non');
   if (champs.includes('comparatif') && f.comparatif) params.set('comparatif', 'oui');
+  if (champs.includes('plan')) params.set('plan', f.plan);
+  if (champs.includes('section') && f.section) params.set('section', f.section);
   const chemin = `/comptabilite/editions/${code}?${params}`;
   const e = useDonnees<EditionCalculee>(requis ? null : chemin);
   const exporter = (format: 'pdf' | 'xlsx') => void ouvrirFichier('GET', `${chemin}&format=${format}`, undefined, `${code}-${f.au}.${format}`);
@@ -93,6 +97,8 @@ function Editions() {
         {champs.includes('auxiliaire') && <input value={f.auxiliaire} onChange={x => setF({ ...f, auxiliaire: x.target.value })} placeholder={code === 'extrait' ? 'Compte auxiliaire' : 'Auxiliaire (tous)'} size={12} />}
         {champs.includes('lettrees') && <label><input type="checkbox" checked={f.lettrees} onChange={x => setF({ ...f, lettrees: x.target.checked })} /> écritures lettrées</label>}
         {champs.includes('comparatif') && <label><input type="checkbox" checked={f.comparatif} onChange={x => setF({ ...f, comparatif: x.target.checked })} /> comparatif N-1</label>}
+        {champs.includes('plan') && <select value={f.plan} onChange={x => setF({ ...f, plan: x.target.value })}>{PLANS.map(([c, l]) => <option key={c} value={c}>{l}</option>)}</select>}
+        {champs.includes('section') && <input value={f.section} onChange={x => setF({ ...f, section: x.target.value.toUpperCase() })} placeholder="Section (toutes)" size={10} />}
         {e.donnees?.provisoire && <Statut couleur="orange">Provisoire</Statut>}
         {e.donnees && <><button className="bouton secondaire petit" onClick={() => exporter('pdf')}>PDF</button><button className="bouton secondaire petit" onClick={() => exporter('xlsx')}>Excel</button></>}
       </div>

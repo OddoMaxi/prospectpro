@@ -1,14 +1,14 @@
 # Prospect Pro – Cahier de recette des lots 1 à 5
 
-Version 1 – sous-lot 5.6. Référentiel : cahier des charges V1.4, dictionnaire des données 1.1, maquettes V1.4. L'application installable (Flutter) est hors périmètre : elle sera recettée à la fin du projet ; l'application agent est recettée dans sa version web.
+Version 1.1 – sous-lots 5.6 et 5.7 (analytique). Référentiel : cahier des charges V1.4, dictionnaire des données 1.1, maquettes V1.4. L'application installable (Flutter) est hors périmètre : elle sera recettée à la fin du projet ; l'application agent est recettée dans sa version web.
 
 ## 1. Résultat
 
 | Élément | Résultat |
 |---|---|
-| Tests automatisés (serveur, base PostgreSQL réelle) | 291 tests, tous réussis |
-| Critères d'acceptation du CDC (CA-*) | 153 sur 154 vérifiés par un test nommé ; 1 non couvert : CA-FIN-16 (analytique, voir § 5) |
-| Contrôles d'intégrité sur le jeu d'essai | 14 contrôles : 0 anomalie, 1 alerte (alerte de conformité forte laissée ouverte par le jeu d'essai) |
+| Tests automatisés (serveur, base PostgreSQL réelle) | 298 tests, tous réussis |
+| Critères d'acceptation du CDC (CA-*) | 154 sur 154 vérifiés par un test nommé (CA-FIN-16 couvert par le sous-lot analytique 5.7) |
+| Contrôles d'intégrité sur le jeu d'essai | 15 contrôles : 0 anomalie, 1 alerte (alerte de conformité forte laissée ouverte par le jeu d'essai) |
 | Application web | Compilation et construction sans erreur ; écrans vérifiés par l'API, à parcourir par l'équipe de recette (§ 4) |
 
 Compléments réalisés pendant la recette :
@@ -189,7 +189,7 @@ Chaque critère du CDC est relié au test qui le vérifie (`fichier:ligne` dans 
 | CA-SIN-11 | Accident de la circulation avec tiers responsable identifié, indemnité de 15 000 000 versée | Recours ouvert pour 15 000 000 ; encaissement passé en EVT-25 | `sinistre-reglement.test.ts:146`, `sinistre-reglement.test.ts:147` |
 | CA-SIN-12 | Décès d’un parent seul représentant d’un bénéficiaire mineur | Part du mineur conservée en compte jusqu’au dépôt de la décision désignant le tuteur | `sinistre-reglement.test.ts:89`, `sinistre-reglement.test.ts:95` |
 
-### Finances et comptabilité (chapitre 11) – 33 / 34
+### Finances et comptabilité (chapitre 11) – 34 / 34
 
 | Critère | Scénario | Résultat attendu | Vérifié par |
 |---|---|---|---|
@@ -208,7 +208,7 @@ Chaque critère du CDC est relié au test qui le vérifie (`fichier:ligne` dans 
 | CA-FIN-13 | Même facture saisie avec une taxe paramétrée non récupérable, puis récupérable | Taxe incluse dans la charge, puis portée au compte de taxe récupérable ; total dû au fournisseur identique | `achats.test.ts:69` |
 | CA-FIN-14 | Déclaration mensuelle de la taxe sur primes | Montant égal au solde du compte de taxe de la période ; après validation, écriture de liquidation, ordre de paiement et verrouillage de la période fiscale | `achats.test.ts:189`, `finances.test.ts:90` |
 | CA-FIN-15 | Saisie sur l’exercice N+1 alors que N n’est pas clôturé | Autorisée (deux exercices ouverts) | `recette.test.ts:58` |
-| CA-FIN-16 | Grille de ventilation à 90 % | Enregistrement refusé | **Non couvert** (voir écarts) |
+| CA-FIN-16 | Grille de ventilation à 90 % | Enregistrement refusé | `analytique.test.ts:72` |
 | CA-FIN-17 | Facture du 10/03 avec le modèle « 30 jours fin de mois » | Échéance calculée au 30/04 | `achats.test.ts:62` |
 | CA-FIN-18 | Extourne d’une pièce validée | Pièce inverse générée et liée, pièce d’origine inchangée | `comptabilite.test.ts:127` |
 | CA-FIN-19 | Import d’un relevé bancaire | Opérations rapprochées automatiquement, écarts présentés | `rapprochement.test.ts:43` |
@@ -258,12 +258,13 @@ Ces parcours se jouent sur le jeu d'essai (comptes entre parenthèses). Chacun i
 | P13 | Données personnelles : demande d'effacement depuis l'espace client, traitement, réponse | espace client, conformite | Refus tant qu'un contrat est en cours ; sinon effacement, archive isolée, réponse PDF |
 | P14 | Fusion de doublons d'un fournisseur | comptable, daf | Écriture de transfert tracée, fiche en sommeil, écritures d'origine intactes |
 | P15 | Exploitation : contrôles d'intégrité, traitements planifiés | admin | 0 anomalie ; exécution manuelle d'un traitement |
+| P16 | Analytique : grille de frais généraux, paramétrage d'un compte, fiche d'imputation ventilée, réimputation, balance analytique | comptable, chef.comptable, daf | Grille à 90 % refusée ; ventilation par plan égale au montant ; pièce validée réimputée après validation ; balance du plan égale aux charges et produits de la balance générale |
 
 ## 5. Écarts et réserves
 
 | Réf. | Écart | Proposition |
 |---|---|---|
-| CA-FIN-16, § 11.6 (FIN-RG-080 à 082) | **Comptabilité analytique non réalisée.** Les tables du dictionnaire existent (plans, sections, grilles, ventilation) mais ne sont alimentées par aucune écriture. Il manque aussi le grand livre et la balance analytiques. | Sous-lot dédié, avant la mise en production : plans, sections et grilles (contrôle à 100 %) ; ventilation automatique des écritures selon l'événement (produit, branche, bureau, prestataire) ; section par défaut en saisie ; éditions analytiques |
+| § 11.6 (FIN-RG-083) | **Budgets par section** : ils restent à l'état « Prévu », comme le CDC l'indique. Les écritures antérieures au sous-lot 5.7 ne sont pas ventilées, ce qui est sans effet tant que la base de production est vide. | Selon la Direction |
 | Prestataires externes | SMS, WhatsApp, monnaie électronique, signature certifiée ANDE et fournisseur de listes de sanctions sont simulés | Raccordement dès réception des accès |
 | Hébergement | Déploiement continu en attente des accès au serveur (VPS) | Activation dès réception des secrets |
 | Application installable | Flutter prévu en fin de projet | Recette dédiée |

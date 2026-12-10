@@ -190,7 +190,7 @@ async function constaterDette(q: Executant, acteur: Acteur, partId: string) {
   if (!role.rowCount) await attribuerRole(q, acteur, { tiersId: p.tiers_id, role: 'BENEFICIAIRE' });
   const aux = await ouvrirCompteBeneficiaire(q, acteur, p.tiers_id);
   const collectif = (await q.query<{ collectif_id: string }>('SELECT collectif_id FROM compte_auxiliaire WHERE id = $1', [aux.id])).rows[0]!.collectif_id;
-  const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-10', reference: p.numero, libelle: { beneficiaire: p.beneficiaire }, pieceDocumentId: p.document_id,
+  const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-10', reference: p.numero, libelle: { beneficiaire: p.beneficiaire }, pieceDocumentId: p.document_id, analytique: { sinistreId: p.sinistre_id },
     montants: { MONTANT: Number(p.montant) }, comptes: { BENEFICIAIRE: { compteId: collectif, auxiliaireId: aux.id } } });
   await q.query('UPDATE beneficiaire_reglement SET compte_auxiliaire_id = $2, ecriture_dette_id = $3 WHERE id = $1', [partId, aux.id, e!.id]);
   // La dette est constatée en compte : la provision du dossier diminue d'autant
@@ -330,7 +330,7 @@ export async function reconnaitreRecours(q: Executant, acteur: Acteur, recoursId
   exiger(r.statut === 'OUVERT', 'STATUT_INVALIDE', 'Recours déjà reconnu ou clos');
   exiger(Number.isInteger(montant) && montant > 0 && montant <= Number(r.montant_reclame), 'MONTANT_INVALIDE', 'Montant reconnu entre 1 et le montant réclamé');
   const a = await compteTiers(q, r.tiers_responsable_id);
-  const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-25', reference: r.numero, libelle: { tiers: r.tiers }, pieceDocumentId: d.pieceDocumentId, montants: { RECONNU: montant, ENCAISSE: 0 },
+  const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-25', reference: r.numero, libelle: { tiers: r.tiers }, pieceDocumentId: d.pieceDocumentId, analytique: { sinistreId: r.sinistre_id }, montants: { RECONNU: montant, ENCAISSE: 0 },
     comptes: { TIERS_RESPONSABLE: { compteId: a.collectif_id, auxiliaireId: a.id } } });
   await q.query(`UPDATE recours SET statut = 'RECONNU', montant_reconnu = $2, ecriture_reconnaissance_id = $3 WHERE id = $1`, [recoursId, montant, e!.id]);
   await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'recours', objetId: recoursId, apres: { reconnu: montant } });

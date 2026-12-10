@@ -59,6 +59,13 @@ const CONTROLES: [code: string, libelle: string, reference: string, fn: Fn][] = 
       WHERE p.statut = 'ACTIVE' AND pa.date_sortie IS NULL AND NOT EXISTS (SELECT 1 FROM carte_assure c WHERE c.police_assure_id = pa.id)`)).rows[0];
     return r.n ? ['ALERTE', `${r.n} assuré(s) sans carte`] : ['OK', 'Chaque assuré en cours a sa carte'];
   }],
+  ['ANALYTIQUE', 'Lignes de charges et de produits ventilées en totalité sur chaque plan analytique', 'FIN-RG-082', async q => {
+    const r = (await q.query(`SELECT count(*)::int AS n FROM ligne_ecriture l JOIN ecriture e ON e.id = l.ecriture_id JOIN compte c ON c.id = l.compte_id CROSS JOIN plan_analytique p
+      WHERE c.analytique_obligatoire AND e.statut = 'VALIDEE' AND p.supprime_le IS NULL
+        AND COALESCE((SELECT sum(la.montant) FROM ligne_analytique la WHERE la.ligne_ecriture_id = l.id AND la.plan_id = p.id AND la.supprime_le IS NULL), 0) <> l.debit - l.credit`)).rows[0];
+    const attente = (await q.query(`SELECT COALESCE(sum(abs(la.montant)), 0)::bigint AS m FROM ligne_analytique la JOIN section s ON s.id = la.section_id WHERE s.attente AND la.supprime_le IS NULL`)).rows[0];
+    return r.n ? ['ALERTE', `${r.n} ventilation(s) incomplète(s) (ligne × plan)`] : ['OK', `Complète ; ${fmt(n(attente.m))} GNF en sections d'attente`];
+  }],
   ['EVENEMENTS', 'Distributions d\'événements en échec', 'A1', async () => {
     const l = await distributionsEnAnomalie();
     return l.length ? ['ALERTE', `${l.length} distribution(s) en échec`] : ['OK', 'Aucune distribution en échec'];

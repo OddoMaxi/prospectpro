@@ -7,6 +7,7 @@
  * - La date doit appartenir à un exercice ouvert et à une période non clôturée.
  * - Un journal mouvementé ne se supprime pas et ne change pas de type : il se ferme pour l'avenir.
  */
+import { ventiler, type ContexteAnalytique, type LigneAVentiler, type VentilationSaisie } from '../comptabilite/analytique.js';
 import type { Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
 import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
@@ -19,7 +20,7 @@ import { normaliserNumero } from '../comptabilite/plan.js';
 
 export const OPERATION_ECRITURE = 'ECRITURE_MANUELLE';
 
-export interface LigneSaisie { compte: string; auxiliaire?: string; libelle: string; debit: number; credit: number; echeance?: string; codeTaxeId?: string }
+export interface LigneSaisie { compte: string; auxiliaire?: string; libelle: string; debit: number; credit: number; echeance?: string; codeTaxeId?: string; analytique?: VentilationSaisie[] }
 
 /** Exercice et période de la date de saisie : ouverts, sinon refus (CA-FIN-20). */
 export async function exigerPeriodeOuverte(q: Executant, date: string): Promise<string> {
@@ -33,7 +34,7 @@ export async function exigerPeriodeOuverte(q: Executant, date: string): Promise<
 
 export async function creerFicheImputation(q: Executant, acteur: Acteur, d: {
   journal: string; date?: string; reference: string; libelle: string; pieceDocumentId: string; tiersId?: string; lignes: LigneSaisie[];
-}, options: { typeOperation?: string; donnees?: Record<string, unknown> } = {}) {
+}, options: { typeOperation?: string; donnees?: Record<string, unknown>; analytique?: ContexteAnalytique } = {}) {
   const date = d.date ?? aujourdhui();
   exiger(dateValide(date), 'DATE_INVALIDE', 'Date invalide');
   exiger(d.reference?.trim() && d.libelle?.trim(), 'CHAMPS_REQUIS', 'Libellé et référence obligatoires (FIN-RG-074)');
@@ -56,14 +57,18 @@ export async function creerFicheImputation(q: Executant, acteur: Acteur, d: {
   await q.query(
     `INSERT INTO ecriture (id, numero_piece, journal_id, date_comptable, libelle, reference, origine, fiche_imputation_id, statut, piece_justificative_id)
      VALUES ($1,$2,$3,$4,$5,$6,'SAISIE',$7,'BROUILLARD',$8)`, [ecritureId, numero, j.id, date, d.libelle, d.reference, ficheId, d.pieceDocumentId]);
+  const aVentiler: LigneAVentiler[] = [];
   for (const l of d.lignes) {
     const c = (await q.query<{ id: string }>('SELECT id FROM compte WHERE numero = $1', [normaliserNumero(l.compte)])).rows[0];
     if (!c) throw new ErreurMetier('COMPTE_INCONNU', `Compte ${l.compte} absent du plan`, 422);
     const aux = l.auxiliaire ? (await q.query<{ id: string }>('SELECT id FROM compte_auxiliaire WHERE code = $1', [l.auxiliaire])).rows[0]?.id : null;
     if (l.auxiliaire && !aux) throw new ErreurMetier('AUXILIAIRE_INCONNU', `Compte auxiliaire ${l.auxiliaire} inconnu`, 422);
-    await q.query('INSERT INTO ligne_ecriture (ecriture_id, compte_id, compte_auxiliaire_id, libelle, debit, credit, echeance, code_taxe_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+    const li = await q.query<{ id: string }>('INSERT INTO ligne_ecriture (ecriture_id, compte_id, compte_auxiliaire_id, libelle, debit, credit, echeance, code_taxe_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
       [ecritureId, c.id, aux ?? null, l.libelle.slice(0, 200), l.debit, l.credit, l.echeance ?? null, l.codeTaxeId ?? null]);
+    aVentiler.push({ id: li.rows[0]!.id, compteId: c.id, debit: l.debit, credit: l.credit, saisie: l.analytique });
   }
+  // FIN-RG-082 : ventilation saisie, sinon section ou grille par défaut du compte, sinon attente ; modifiable jusqu'à la validation
+  await ventiler(q, aVentiler, options.analytique);
   await q.query('UPDATE fiche_imputation SET ecriture_id = $2 WHERE id = $1', [ficheId, ecritureId]);
   const demande = await soumettre(q, acteur, { typeOperation: options.typeOperation ?? OPERATION_ECRITURE, objetType: 'fiche_imputation', objetId: ficheId, montant: debit,
     donnees: { numero, journal: d.journal, montant: debit, libelle: d.libelle, ...(options.donnees ?? {}) } });

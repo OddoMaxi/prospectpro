@@ -60,6 +60,7 @@ export const MENU: Rubrique[] = [
     rubrique: 'Comptabilité', entrees: [
       { libelle: 'Plan de comptes', chemin: '/comptabilite/plan', droit: 'PLAN_COMPTES:CONSULTER' },
       { libelle: 'Schémas comptables', chemin: '/comptabilite/schemas', droit: 'JOURNAUX_TIERS:CONSULTER' },
+      { libelle: 'Analytique', chemin: '/comptabilite/analytique', droit: 'ANALYTIQUE:CONSULTER' },
       { libelle: 'Fiches d\'imputation', chemin: '/comptabilite/fiches', droit: 'ECRITURE_MANUELLE:CONSULTER' },
       { libelle: 'Interrogation', chemin: '/comptabilite/interrogation', droit: 'JOURNAUX_TIERS:CONSULTER' },
       { libelle: 'Factures d\'achat', chemin: '/comptabilite/achats', droit: 'FACTURE_ACHAT:CONSULTER' },

@@ -1,4 +1,5 @@
 /** Comptabilité (CDC chapitre 11, sous-lot 2.1) : exercices, journaux, schémas, pièces, balances, grand livre, lettrage, contre-passation. */
+import { enregistrerGrille, enregistrerSection, listerPlans, parametrerCompte, proposerReimputation, reventilerBrouillard, ventilationPiece } from '../modules/comptabilite/analytique.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -79,11 +80,47 @@ export function routesComptabilite(): Router {
     await ecrire(req, q => delettrer(q, req.acteur, String(req.params.code)));
     res.status(204).end();
   });
+  // ---------------------------------------------------------------- analytique (§ 11.6 ; FIN-RG-080 à 083)
+  r.get('/analytique/plans', droit('ANALYTIQUE', 'CONSULTER'), async (_req, res) => { res.json(await listerPlans(getPool())); });
+  r.post('/analytique/sections', droit('ANALYTIQUE', 'PARAMETRER'), async (req, res) => {
+    const d = z.object({ id: z.uuid().optional(), planId: z.uuid(), code: z.string().max(20), libelle: z.string().min(1).max(120), type: z.enum(['DETAIL', 'TOTAL']).optional(), parentId: z.uuid().nullable().optional(), enSommeil: z.boolean().optional() }).parse(req.body);
+    res.json(await ecrire(req, q => enregistrerSection(q, req.acteur, d)));
+  });
+  r.post('/analytique/grilles', droit('ANALYTIQUE', 'PARAMETRER'), async (req, res) => {
+    const d = z.object({ code: z.string().max(20), libelle: z.string().max(120), planId: z.uuid(), repartition: z.array(z.object({ sectionId: z.uuid(), pourcentage: z.number() })).min(1) }).parse(req.body);
+    res.json(await ecrire(req, q => enregistrerGrille(q, req.acteur, d)));
+  });
+  r.put('/analytique/comptes/:numero', droit('ANALYTIQUE', 'PARAMETRER'), async (req, res) => {
+    const d = z.object({ analytiqueObligatoire: z.boolean(), sectionDefautId: z.uuid().nullable().optional(), grilleDefautId: z.uuid().nullable().optional() }).parse(req.body);
+    await ecrire(req, q => parametrerCompte(q, req.acteur, String(req.params.numero), d));
+    res.status(204).end();
+  });
+  r.get('/analytique/comptes', droit('ANALYTIQUE', 'CONSULTER'), async (_req, res) => {
+    res.json((await getPool().query(`SELECT c.numero, c.libelle, c.analytique_obligatoire, s.code AS section_defaut, s.id AS section_defaut_id, g.code AS grille_defaut, g.id AS grille_defaut_id
+      FROM compte c LEFT JOIN section s ON s.id = c.section_defaut_id LEFT JOIN grille_ventilation g ON g.id = c.grille_defaut_id WHERE c.imputable AND c.classe IN ('6', '7') ORDER BY c.numero`)).rows);
+  });
+  r.get('/analytique/pieces/:numero', droit('ANALYTIQUE', 'CONSULTER'), async (req, res) => {
+    const e = (await getPool().query<{ id: string; statut: string; libelle: string; date: string }>(
+      `SELECT id, statut, libelle, date_comptable::text AS date FROM ecriture WHERE numero_piece = $1 AND supprime_le IS NULL`, [String(req.params.numero).trim().toUpperCase()])).rows[0];
+    if (!e) { res.status(404).json({ code: 'NON_TROUVE', message: 'Pièce introuvable' }); return; }
+    res.json({ ...e, lignes: await ventilationPiece(getPool(), e.id) });
+  });
+  r.get('/analytique/ecritures/:id', droit('ANALYTIQUE', 'CONSULTER'), async (req, res) => { res.json(await ventilationPiece(getPool(), z.uuid().parse(req.params.id))); });
+  const ventilation = z.array(z.object({ sectionId: z.uuid(), montant: z.number().int().positive() })).min(1);
+  r.put('/analytique/lignes/:id', droit('ANALYTIQUE', 'CREER'), async (req, res) => {
+    const d = z.object({ ventilation }).parse(req.body);
+    await ecrire(req, q => reventilerBrouillard(q, req.acteur, z.uuid().parse(req.params.id), d.ventilation));
+    res.status(204).end();
+  });
+  r.post('/analytique/reimputations', droit('ANALYTIQUE', 'CREER'), async (req, res) => {
+    const d = z.object({ ligneId: z.uuid(), ventilation, motif: z.string().min(3).max(300) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => proposerReimputation(q, req.acteur, d)));
+  });
   // § 11.20, FIN-RG-120 : éditions reproductibles, provisoires tant que la période n'est pas clôturée, en PDF et Excel
   r.get('/comptabilite/editions', consulter, (_req, res) => { res.json(Object.entries(EDITIONS).map(([code, titre]) => ({ code, titre }))); });
   r.get('/comptabilite/editions/:code', consulter, async (req, res) => {
     const f = z.object({ du: date.optional(), au: date.optional(), journal: z.string().max(10).optional(), compte: z.string().max(20).optional(), collectif: z.string().max(20).optional(),
-      auxiliaire: z.string().max(30).optional(), lettrees: z.enum(['oui', 'non']).optional(), comparatif: z.enum(['oui', 'non']).optional(), format: z.enum(['json', 'pdf', 'xlsx']).default('json') }).parse(req.query);
+      auxiliaire: z.string().max(30).optional(), lettrees: z.enum(['oui', 'non']).optional(), comparatif: z.enum(['oui', 'non']).optional(), plan: z.string().max(20).optional(), section: z.string().max(20).optional(), format: z.enum(['json', 'pdf', 'xlsx']).default('json') }).parse(req.query);
     const e = await edition(getPool(), String(req.params.code), { ...f, lettrees: f.lettrees === undefined ? undefined : f.lettrees === 'oui', comparatif: f.comparatif === 'oui' });
     if (f.format === 'json') { res.json(e); return; }
     await journaliser(getPool(), { ...req.acteur.trace(), action: 'CONSULTATION', objetType: 'edition', objetId: null, apres: { edition: e.code, format: f.format, filtres: f } });

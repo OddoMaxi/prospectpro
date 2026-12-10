@@ -42,7 +42,7 @@ export async function natureProposee(q: Executant, numero: string): Promise<stri
 
 export interface DonneesCompte {
   numero: string; libelle: string; natureId?: string; parentNumero?: string; imputable?: boolean; collectif?: boolean;
-  sensHabituel?: 'D' | 'C'; reportANouveau?: 'AUCUN' | 'SOLDE' | 'DETAIL'; lettrable?: boolean; ligneEtatBcrg?: string; dateEffet?: string;
+  sensHabituel?: 'D' | 'C'; reportANouveau?: 'AUCUN' | 'SOLDE' | 'DETAIL'; lettrable?: boolean; ligneEtatBcrg?: string; dateEffet?: string; analytiqueObligatoire?: boolean;
 }
 
 export async function creerCompteGeneral(q: Executant, acteur: Acteur, d: DonneesCompte): Promise<string> {
@@ -61,10 +61,12 @@ export async function creerCompteGeneral(q: Executant, acteur: Acteur, d: Donnee
   const r = await q.query<{ id: string }>(
     `INSERT INTO compte (numero, libelle, classe, parent_id, type, nature_id, imputable, collectif, sens_habituel, report_a_nouveau,
                          lettrable, analytique_obligatoire, ligne_etat_bcrg, en_sommeil, date_effet)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false,$12,false,$13) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$14,$12,false,$13) RETURNING id`,
     [numero, d.libelle, classe, parent, Number(classe) <= 5 ? 'BILAN' : 'GESTION', natureId, imputable, collectif,
       d.sensHabituel ?? (Number(classe) === 7 ? 'C' : 'D'), d.reportANouveau ?? (Number(classe) <= 5 ? (collectif ? 'DETAIL' : 'SOLDE') : 'AUCUN'),
-      d.lettrable ?? collectif, d.ligneEtatBcrg ?? 'A_RATTACHER', d.dateEffet ?? aujourdhui()])
+      d.lettrable ?? collectif, d.ligneEtatBcrg ?? 'A_RATTACHER', d.dateEffet ?? aujourdhui(),
+      // FIN-RG-081 : charges et produits suivis en analytique par défaut (paramétrable compte par compte)
+      d.analytiqueObligatoire ?? (imputable && !collectif && (classe === '6' || classe === '7'))])
     .catch(e => { if (e.code === '23505') throw new ErreurMetier('COMPTE_EXISTANT', `Le compte ${numero} existe déjà`, 409); throw e; });
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'compte', objetId: r.rows[0]!.id, apres: { ...d, numero } });
   return r.rows[0]!.id;

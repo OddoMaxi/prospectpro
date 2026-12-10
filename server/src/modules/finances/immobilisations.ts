@@ -12,6 +12,7 @@
  * - Cession ou mise au rebut validée : dotation complémentaire jusqu'au jour de la sortie, puis sortie (EVT-18) avec
  *   plus- ou moins-value.
  */
+import type { ContexteAnalytique, PartContexte } from '../comptabilite/analytique.js';
 import type { Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
 import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
@@ -34,11 +35,11 @@ const joursAnnee = (annee: number) => ((annee % 4 === 0 && annee % 100 !== 0) ||
 interface Bien {
   id: string; numero_inventaire: string; designation: string; categorie: string; categorie_code: string; statut: string; date_mise_en_service: string | null;
   valeur_origine: number; cumul_amortissements: number; duree_annees: number; usage_domestique: boolean;
-  compte_immo_id: string; compte_amort_id: string | null; compte_dotation_id: string | null;
+  compte_immo_id: string; compte_amort_id: string | null; compte_dotation_id: string | null; localisation: Record<string, string> | null;
 }
 const SELECT_BIEN = `SELECT i.id, i.numero_inventaire, i.designation, k.libelle AS categorie, k.code AS categorie_code, i.statut, i.date_mise_en_service::text,
     i.valeur_origine::bigint AS valeur_origine, i.cumul_amortissements::bigint AS cumul_amortissements, i.duree_annees, i.usage_domestique,
-    k.compte_immo_id, k.compte_amort_id, k.compte_dotation_id
+    k.compte_immo_id, k.compte_amort_id, k.compte_dotation_id, i.localisation
   FROM immobilisation i JOIN categorie_immobilisation k ON k.id = i.categorie_id`;
 const normaliser = (b: Bien): Bien => ({ ...b, valeur_origine: Number(b.valeur_origine), cumul_amortissements: Number(b.cumul_amortissements) });
 
@@ -97,10 +98,22 @@ async function doter(q: Executant, acteur: Acteur, biens: Bien[], date: string, 
   }
   if (!lignes.length) return { total: 0, ecritureId: null as string | null, biens: 0 };
   const total = lignes.reduce((s, l) => s + l.dotation, 0);
+  // FIN-RG-082 : la dotation se ventile bien par bien selon sa localisation (service, bureau direct)
+  const contextes = new Map<string, ContexteAnalytique>();
+  for (const l of lignes) {
+    const loc = l.b.localisation ?? {};
+    const service = loc.service ? (await q.query<{ id: string }>('SELECT id FROM service WHERE code = $1', [loc.service])).rows[0]?.id : undefined;
+    const bureau = loc.bureau ? (await q.query<{ id: string }>('SELECT id FROM bureau WHERE code = $1', [loc.bureau])).rows[0]?.id : undefined;
+    contextes.set(l.b.id, { serviceId: service ?? null, bureauId: bureau ?? null });
+  }
   const regrouper = (cle: 'compte_dotation_id' | 'compte_amort_id') => {
-    const m = new Map<string, number>();
-    for (const l of lignes) m.set(l.b[cle]!, (m.get(l.b[cle]!) ?? 0) + l.dotation);
-    return [...m].map(([compteId, montant]): CompteResolu => ({ compteId, montant }));
+    const m = new Map<string, { montant: number; parts: PartContexte[] }>();
+    for (const l of lignes) {
+      const x = m.get(l.b[cle]!) ?? { montant: 0, parts: [] };
+      x.montant += l.dotation; x.parts.push({ contexte: contextes.get(l.b.id)!, montant: l.dotation });
+      m.set(l.b[cle]!, x);
+    }
+    return [...m].map(([compteId, x]): CompteResolu => ({ compteId, montant: x.montant, parts: x.parts }));
   };
   const etat = await genererDocument(q, acteur, { modeleCode: 'ETAT_AMORTISSEMENTS', typeDocument: 'ETAT_AMORTISSEMENTS', objet: { type: 'immobilisation', id: lignes[0]!.b.id }, date, variables: {
     periode: titre, total: gnf(total),

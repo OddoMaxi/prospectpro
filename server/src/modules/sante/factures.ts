@@ -240,14 +240,19 @@ enregistrerOperation(OPERATION_FACTURE, {
   administrative: false,
   async appliquer(q, demande, acteur) {
     const f = await lireFacture(q, demande.objet_id, true);
-    const branches = (await q.query<{ compte_id: string; montant: string }>(
-      `SELECT b.compte_sinistres_id AS compte_id, sum(fp.montant_compagnie) AS montant FROM facture_prestation fp JOIN police_assure pa ON pa.id = fp.police_assure_id
+    // FIN-RG-082 : chaque ligne de branche est ventilée police par police (produit, branche, bureau) et sur le prestataire
+    const parPolice = (await q.query<{ compte_id: string; police_id: string; montant: string }>(
+      `SELECT b.compte_sinistres_id AS compte_id, po.id AS police_id, sum(fp.montant_compagnie) AS montant FROM facture_prestation fp JOIN police_assure pa ON pa.id = fp.police_assure_id
          JOIN police po ON po.id = pa.police_id JOIN produit pr ON pr.id = po.produit_id JOIN branche_comptable b ON b.code = pr.branche_bcrg
-        WHERE fp.facture_mensuelle_id = $1 GROUP BY b.compte_sinistres_id`, [f.id])).rows;
+        WHERE fp.facture_mensuelle_id = $1 GROUP BY b.compte_sinistres_id, po.id`, [f.id])).rows;
+    const branches = [...new Set(parPolice.map(x => x.compte_id))].map(compte_id => {
+      const l = parPolice.filter(x => x.compte_id === compte_id);
+      return { compte_id, montant: l.reduce((s, x) => s + Number(x.montant), 0), parts: l.map(x => ({ contexte: { policeId: x.police_id, prestataireId: f.prestataire_id }, montant: Number(x.montant) })) };
+    });
     const aux = await auxiliairePrestataire(q, acteur, f.tiers_id);
     const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-08', reference: f.numero, pieceDocumentId: f.document_id!, libelle: { prestataire: f.prestataire },
       montants: { MONTANT: Number(f.montant) },
-      comptes: { SINISTRES_BRANCHE: branches.map(b => ({ compteId: b.compte_id, montant: Number(b.montant) })), PRESTATAIRE: { compteId: aux.collectif_id, auxiliaireId: aux.id, echeance: f.echeance_paiement ?? undefined } } });
+      comptes: { SINISTRES_BRANCHE: branches.map(b => ({ compteId: b.compte_id, montant: b.montant, parts: b.parts })), PRESTATAIRE: { compteId: aux.collectif_id, auxiliaireId: aux.id, echeance: f.echeance_paiement ?? undefined } } });
     await q.query(`UPDATE facture_mensuelle SET statut = 'VALIDEE', valide_le = now(), ecriture_id = $2 WHERE id = $1`, [f.id, e!.id]);
     await journaliser(q, { ...acteur.trace(), action: 'VALIDATION', objetType: 'facture_mensuelle', objetId: f.id, apres: { statut: 'VALIDEE', ecriture: e!.id } });
     await publier(q, acteur, { type: 'FACTURE_MENSUELLE_VALIDEE', objet: { type: 'facture_mensuelle', id: f.id }, charge: { montant: Number(f.montant), prestataire: f.prestataire_id }, cleIdempotence: `facture-mensuelle:${f.id}:validee` });

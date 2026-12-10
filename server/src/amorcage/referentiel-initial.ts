@@ -36,6 +36,7 @@ export const FONCTIONS_SYSTEME: Record<string, string> = {
   PLAN_COMPTES: 'Plan de comptes, schémas',
   JOURNAUX_TIERS: 'Journaux, tiers comptables',
   ETATS_REGLEMENTAIRES: 'États BCRG',
+  ANALYTIQUE: 'Comptabilité analytique (plans, sections, grilles, réimputations)',
   TABLEAU_BORD_DG: 'Tableau de bord de la Direction générale',
   TABLEAU_BORD_COMMERCIAL: 'Tableau de bord commercial',
   TABLEAU_BORD_PRODUCTION: 'Tableau de bord de la production',
@@ -132,6 +133,7 @@ export const MATRICE: Record<string, Partial<Record<string, Code[]>>> = {
   PLAN_COMPTES: { COMPTABLE: ['P'], DAF: ['V1'] },
   JOURNAUX_TIERS: { COMPTABLE: ['S', 'P'], DAF: ['V1'], CONFORMITE: ['C'] },
   // § 14 : états réglementaires produits par la comptabilité (correspondance paramétrée par le chef comptable), consultés par la Direction
+  ANALYTIQUE: { COMPTABLE: ['C', 'S', 'P'], DAF: ['C', 'V1'], DIRECTION_GENERALE: ['C'] },
   ETATS_REGLEMENTAIRES: { COMPTABLE: ['C', 'S', 'P'], DAF: ['C', 'S'], DIRECTION_GENERALE: ['C'], CONFORMITE: ['C'] },
   // § 14.2 : un tableau de bord par département, la Direction générale les consulte tous
   TABLEAU_BORD_DG: { DIRECTION_GENERALE: ['C'], DAF: ['C'] },
@@ -194,6 +196,7 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
   { type: 'FICHE_SOCIETE', niveaux: [{ niveau: 1, profils: ['DAF', 'DIRECTION_GENERALE'] }] },
   { type: 'COORDONNEE_PAIEMENT', niveaux: [{ niveau: 1, profils: ['COMPTABLE', 'DAF'] }] },
   { type: 'FUSION_TIERS', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
+  { type: 'REIMPUTATION_ANALYTIQUE', niveaux: [{ niveau: 1, profils: ['COMPTABLE', 'DAF'] }] },
   { type: 'CATALOGUE', niveaux: [{ niveau: 1, profils: ['COMITE_PARAMETRAGE'] }] },
   { type: 'SCHEMA_COMPTABLE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
   { type: 'EXTOURNE_ECRITURE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
@@ -1050,4 +1053,14 @@ export const REGISTRE_TRAITEMENTS: { traitement: string; finalite: string; categ
   { traitement: 'Sinistres accident et décès', finalite: 'Déclaration, instruction, expertise, règlement, recours', categories: 'Identité, circonstances, pièces, conclusions médicales (chiffrées)', destinataires: 'Gestionnaires sinistres, médecin-conseil, experts', transfert: false, duree: 'Clôture du dossier + 10 ans' },
   { traitement: 'Lutte contre le blanchiment et sanctions', finalite: 'Vigilance, criblage, alertes, déclarations de soupçon', categories: 'Identité, opérations financières, listes de sanctions', destinataires: 'Conformité ; cellule de renseignement financier', transfert: false, duree: '10 ans après la fin de la relation' },
   { traitement: 'Hébergement et sauvegardes', finalite: 'Exploitation de l\'application et continuité', categories: 'Toutes les données de l\'application', destinataires: 'Hébergeur', transfert: false, duree: 'Selon les durées ci-dessus' },
+];
+
+// ---------------------------------------------------------------- Plans analytiques (FIN-RG-080)
+
+export const PLANS_ANALYTIQUES: { code: string; libelle: string; source: 'PRODUIT' | 'BRANCHE' | 'BUREAU' | 'SERVICE' | 'PRESTATAIRE' }[] = [
+  { code: 'PRODUIT', libelle: 'Produit', source: 'PRODUIT' },
+  { code: 'BRANCHE', libelle: 'Branche BCRG', source: 'BRANCHE' },
+  { code: 'BUREAU', libelle: 'Bureau direct', source: 'BUREAU' },
+  { code: 'SERVICE', libelle: 'Département et service', source: 'SERVICE' },
+  { code: 'PRESTATAIRE', libelle: 'Prestataire', source: 'PRESTATAIRE' },
 ];

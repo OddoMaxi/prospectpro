@@ -31,6 +31,7 @@ import { PageFichesImputation } from './pages/comptabilite/Saisie';
 import { PageEditions, PageInterrogation, PageSchemas } from './pages/comptabilite/Etats';
 import { PageClotures, PageDeclarations } from './pages/comptabilite/Cloture';
 import { PageEtatsBcrg } from './pages/comptabilite/EtatsBcrg';
+import { PageAnalytique } from './pages/comptabilite/Analytique';
 import { PageTableauxDeBord } from './pages/pilotage/TableauxDeBord';
 import { PageFacturesAchat } from './pages/comptabilite/Achats';
 import { PageRapprochement } from './pages/finances/Rapprochement';
@@ -118,6 +119,7 @@ export function App() {
         <Route path="finances/journee" element={<Protege droit="PAIEMENT:CONSULTER"><PageJourneeComptable /></Protege>} />
         <Route path="finances/rapprochement" element={<Protege droit="PAIEMENT:CONSULTER"><PageRapprochement /></Protege>} />
         <Route path="finances/paiements" element={<Protege droit="PAIEMENT:CONSULTER"><PagePaiements /></Protege>} />
+        <Route path="comptabilite/analytique" element={<Protege droit="ANALYTIQUE:CONSULTER"><PageAnalytique /></Protege>} />
         <Route path="comptabilite/schemas" element={<Protege droit="JOURNAUX_TIERS:CONSULTER"><PageSchemas /></Protege>} />
         <Route path="comptabilite/fiches" element={<Protege droit="ECRITURE_MANUELLE:CONSULTER"><PageFichesImputation /></Protege>} />
         <Route path="comptabilite/interrogation" element={<Protege droit="JOURNAUX_TIERS:CONSULTER"><PageInterrogation /></Protege>} />

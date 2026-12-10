@@ -188,7 +188,7 @@ export async function renouveler(q: Executant, acteur: Acteur, policeId: string,
   if (!remiseEnVigueur && datePaiement <= ajouterJours(p.echeance, -delai) && b?.prime_anticipation_type && b.prime_anticipation_valeur) {
     anticipation = b.prime_anticipation_type === 'FORFAIT' ? Math.round(Number(b.prime_anticipation_valeur)) : Math.round(tarif.primeNette * Number(b.prime_anticipation_valeur));
     for (const c of repartir(anticipation)) {
-      const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-07', reference: numeroQuittance, pieceDocumentId: docQuittance.id, montants: { MONTANT: c.montant },
+      const [e] = await comptabiliser(q, acteur, { codeEvt: 'EVT-07', reference: numeroQuittance, pieceDocumentId: docQuittance.id, analytique: { policeId }, montants: { MONTANT: c.montant },
         comptes: { COMMISSIONS_A_PAYER: await compteCommissions(q, c.intervenantId) } });
       await q.query(`INSERT INTO commission (police_id, quittance_id, intervenant_id, type, assiette, montant, statut, ecriture_id) VALUES ($1,$2,$3,'PRIME_ANTICIPATION',$4,$5,'DUE',$6)`,
         [policeId, quittanceId, c.intervenantId, tarif.primeNette, c.montant, e!.id]);
