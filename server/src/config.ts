@@ -32,6 +32,14 @@ const schema = z.object({
   PAIEMENT_OPERATEUR_SECRET: z.string().min(16).optional(),
   /** Secret partagé avec la passerelle SMS / USSD : signature HMAC-SHA256 des messages reçus (mode dégradé, annuaire). */
   SMS_PASSERELLE_SECRET: z.string().min(16).optional(),
+  /** Fournisseur SMS : « log » (simulateur, messages visibles sur /sms-de-test) ou « interact » (plateforme Interact / playSMS). */
+  SMS_PROVIDER: z.enum(['log', 'interact']).default('log'),
+  INTERACT_SMS_URL: z.string().url().default('https://sms.interactgroup.net/index.php'),
+  INTERACT_SMS_USER: z.string().optional(),
+  INTERACT_SMS_HASH: z.string().optional(),
+  INTERACT_SMS_FROM: z.string().max(11).default('CGS'),
+  /** Hors production : seuls ces numéros reçoivent de vrais SMS (testeurs) ; « * » pour tous. Les autres restent simulés. */
+  SMS_NUMEROS_AUTORISES: z.string().default('').transform(v => v.split(',').map(x => x.replace(/[^\d*]/g, '')).filter(Boolean)),
   /** Recette : code d'accès de l'écran « SMS de test » (messages simulés, dont les codes à usage unique). Sans effet en production. */
   RECETTE_CODE_SMS: z.string().min(6).optional(),
   SECOND_FACTEUR_DISPENSE: z.string().default('').transform(v => v.split(',').map(x => x.trim().toLowerCase()).filter(Boolean)),
@@ -52,6 +60,9 @@ export function chargerConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // Recette : Vault recommandé ; une clé maîtresse locale est admise tant que la recette ne porte que des données fictives
   if (c.NODE_ENV === 'recette' && !(c.VAULT_ADDR && c.VAULT_TOKEN) && !c.CLE_MAITRESSE_LOCALE) {
     throw new Error('Configuration invalide : en recette, VAULT_ADDR et VAULT_TOKEN, ou CLE_MAITRESSE_LOCALE, sont requis.');
+  }
+  if (c.SMS_PROVIDER === 'interact' && !(c.INTERACT_SMS_USER && c.INTERACT_SMS_HASH)) {
+    throw new Error('Configuration invalide : INTERACT_SMS_USER et INTERACT_SMS_HASH sont obligatoires avec SMS_PROVIDER=interact.');
   }
   if (c.NODE_ENV === 'production' && c.SECOND_FACTEUR_DISPENSE.length) {
     throw new Error('Configuration invalide : SECOND_FACTEUR_DISPENSE est interdit en production (double authentification obligatoire).');
