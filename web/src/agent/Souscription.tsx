@@ -14,6 +14,7 @@ interface Assure { tiersId: string; qualite: Qualite; categorieEnfant?: 'A_CHARG
 interface Donnees {
   dateEffet: string; assures: Assure[]; beneficiaires?: { mode: 'NOMINATIVE' | 'CLAUSE_TYPE'; liste: { tiersId: string; quotite: number; rang: number }[] };
   consentementsDeces: { tiersId: string; preuveId: string }[]; pieces: { tiersId: string; type: string; documentId: string }[];
+  declarationsConformite?: { pep: boolean; origineFonds?: string };
 }
 interface Dossier {
   id: string; numero_dossier: string; canal: string; souscripteur_id: string; produit_id: string; formule_id: string; bureau_id: string; etape_courante: number; donnees: Donnees;
@@ -302,9 +303,19 @@ function EtapePieces({ dossier, personnes, enregistrer, suite, produit }: PropsE
 
 // ---------------------------------------------------------------- étape 6 (AG-08)
 
-function EtapeTarif({ dossier, suite, recharger }: PropsEtape) {
+function EtapeTarif({ dossier, suite, recharger, enregistrer }: PropsEtape) {
   const [tarif, setTarif] = useState<Tarif | null>(null);
+  const [pep, setPep] = useState(!!dossier.donnees.declarationsConformite?.pep);
+  const [origine, setOrigine] = useState(dossier.donnees.declarationsConformite?.origineFonds ?? '');
   const action = useAction();
+  const declarations = dossier.donnees.declarationsConformite;
+  const modifiees = pep !== !!declarations?.pep || origine.trim() !== (declarations?.origineFonds ?? '');
+  // CONF-RG-002 : les déclarations font partie du récapitulatif que le client accepte par code ; les modifier refait le calcul
+  const declarer = () => void action.executer(async () => {
+    await enregistrer({ ...dossier.donnees, declarationsConformite: { pep, origineFonds: origine.trim() || undefined } }, 5);
+    const t = await api<Tarif>('POST', `/dossiers/${dossier.id}/tarification`);
+    setTarif(t); await recharger(); return t;
+  });
   const tarifer = () => void action.executer(() => api<Tarif>('POST', `/dossiers/${dossier.id}/tarification`)).then(t => { if (t) { setTarif(t); void recharger(); } });
   useEffect(() => { if (!dossier.anomalies.length) tarifer(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -319,8 +330,16 @@ function EtapeTarif({ dossier, suite, recharger }: PropsEtape) {
           <dt><b>Prime totale</b></dt><dd><b>{montant(tarif.primeTotale)} GNF</b></dd>
         </dl> : <p className="doux">Calculée par le système, jamais saisie.</p>}
       </section>
+      <section className="ag-carte">
+        <h2>Déclarations du client</h2>
+        <label className="ag-case"><input type="checkbox" checked={pep} onChange={e => setPep(e.target.checked)} /> Le client exerce ou a exercé une fonction publique importante, ou en est proche (personne politiquement exposée)</label>
+        <label>Origine des fonds <small className="doux">(obligatoire au-delà du seuil fixé par la Conformité)</small>
+          <input value={origine} onChange={e => setOrigine(e.target.value)} placeholder="Salaire, activité commerciale, épargne…" /></label>
+        <p className="doux">Le client valide lui-même ces déclarations avec le code d'acceptation du récapitulatif.</p>
+        {modifiees && <button className="bouton secondaire" disabled={action.enCours} onClick={declarer}>Enregistrer les déclarations</button>}
+      </section>
       <MessageErreur erreur={action.erreur} />
-      {tarif ? <button className="bouton large" onClick={() => suite(7)}>Présenter le récapitulatif</button>
+      {tarif && !modifiees ? <button className="bouton large" onClick={() => suite(7)}>Présenter le récapitulatif</button>
         : <button className="bouton large" disabled={dossier.anomalies.length > 0 || action.enCours} onClick={tarifer}>Calculer la prime</button>}
     </>
   );

@@ -61,6 +61,10 @@ export const FONCTIONS_SYSTEME: Record<string, string> = {
   ORGANISATION: 'Organisation',
   UTILISATEURS: 'Utilisateurs et habilitations',
   ALERTES_CONFORMITE: 'Alertes de conformité',
+  VIGILANCE: 'Dossiers de vigilance (CONF-RG-001)',
+  CRIBLAGE: 'Listes de sanctions et criblage (CONF-RG-003)',
+  DECLARATIONS_SOUPCON: 'Registre des déclarations de soupçon (accès restreint, CONF-RG-005)',
+  DONNEES_PERSONNELLES: 'Protection des données : droits des personnes, registre, violations, conservation (CONF-RG-006 à 008)',
   // Lot 3 – Santé
   PRESTATAIRES: 'Prestataires agréés, professionnels de santé, tarifs conventionnés',
   MA_STRUCTURE: 'Portail prestataire : professionnels et journal de la structure',
@@ -155,6 +159,10 @@ export const MATRICE: Record<string, Partial<Record<string, Code[]>>> = {
   ORGANISATION: { ADMIN_GENERAL: ['C', 'S', 'P', 'V1'], DIRECTION_GENERALE: ['C', 'V1'] },
   UTILISATEURS: { ADMIN_GENERAL: ['C', 'S', 'P', 'V1'], CONFORMITE: ['C'], DIRECTION_GENERALE: ['C'] },
   ALERTES_CONFORMITE: { CONFORMITE: ['S', 'V1'] },
+  VIGILANCE: { CONFORMITE: ['S', 'V1'], DIRECTION_GENERALE: ['C'] },
+  CRIBLAGE: { CONFORMITE: ['S', 'V1', 'P'] },
+  DECLARATIONS_SOUPCON: { CONFORMITE: ['S'] },
+  DONNEES_PERSONNELLES: { CONFORMITE: ['S', 'V1', 'P'] },
   PRESTATAIRES: { GEST_SANTE: ['S'], MEDECIN_CONSEIL: ['C', 'V1'], DAF: ['C', 'V2'], CONFORMITE: ['C'], DIRECTION_GENERALE: ['C'], COMPTABLE: ['C'] },
   MA_STRUCTURE: { ADMIN_PRESTATAIRE: ['S'] },
   CARTES_ASSURE: { GEST_PRODUCTION: ['S'], AGENT_GENERAL: ['S'], COLLABORATEUR: ['S'], CANAL_DIGITAL: ['S'], GEST_SANTE: ['C'], CONFORMITE: ['C'], DIRECTION_GENERALE: ['C'] },
@@ -224,11 +232,12 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
 
 // ---------------------------------------------------------------- Règles légales (ARC-RG-003, annexe C)
 
-export const REGLES_LEGALES: { code: string; texte: string; description: string; verrouillee: boolean }[] = [
+export const REGLES_LEGALES: { code: string; texte: string; description: string; verrouillee: boolean; mode?: 'BLOQUANT' | 'ALERTE' }[] = [
   { code: 'ART30', texte: 'Code des assurances, art. 30', description: 'Non-paiement de la prime : mise en demeure, suspension puis résiliation après les délais légaux minimaux', verrouillee: true },
   { code: 'ART193_194', texte: 'Code des assurances, art. 193 et 194', description: 'Assurance en cas de décès interdite sur la tête d\'un mineur de moins de 12 ans ; consentement de l\'assuré', verrouillee: true },
   { code: 'ART221', texte: 'Code des assurances, art. 221', description: 'Contrats de groupe : exclusion d\'un adhérent pour non-paiement au plus tôt 40 jours après la mise en demeure', verrouillee: true },
   { code: 'ART368', texte: 'Code des assurances, art. 368', description: 'Plafond de rémunération des intermédiaires par police', verrouillee: true },
+  { code: 'LBC_ESPECES', texte: 'Lutte contre le blanchiment (textes BCRG, annexe E)', description: 'Plafonds des approvisionnements en espèces : dépassement bloquant ou alerte à la Conformité', verrouillee: false, mode: 'ALERTE' },
 ];
 
 // ---------------------------------------------------------------- Paramètres (annexe C et socle)
@@ -357,6 +366,23 @@ export const PARAMETRES: P[] = [
   // États (chapitre 14)
   ['ETA_SOUFFRANCE_JOURS', 'Intermédiaires : solde en souffrance au-delà de (jours sans lettrage)', 'ETA', 'DUREE', '90'],
   ['ETA_AGREGAT_MIN', 'Taille minimale d\'un agrégat du rapport anonyme', 'ETA', 'ENTIER', '10'],
+  // Conformité (chapitre 12)
+  ['CONF_VIGILANCE_SEUIL_PRIME', 'Vigilance renforcée au-delà de cette prime annuelle (GNF, CONF-RG-001)', 'CNF', 'MONTANT', '25000000'],
+  ['CONF_VIGILANCE_SIMPLIFIEE_PRIME', 'Vigilance simplifiée (micro-assurance) jusqu\'à cette prime annuelle (GNF, CONF-RG-001)', 'CNF', 'MONTANT', '500000'],
+  ['CONF_ORIGINE_FONDS_SEUIL', 'Origine des fonds déclarée par le client au-delà de cette prime (GNF, CONF-RG-002)', 'CNF', 'MONTANT', '10000000'],
+  ['CONF_CRIBLAGE_SEUIL', 'Score de ressemblance d\'une correspondance potentielle avec une liste de sanctions (sur 100)', 'CNF', 'ENTIER', '85'],
+  ['CONF_ESPECES_PLAFOND_OPERATION', 'Plafond d\'un approvisionnement en espèces (GNF)', 'CNF', 'MONTANT', '50000000', 'LBC_ESPECES'],
+  ['CONF_ESPECES_PLAFOND_MOIS', 'Plafond des approvisionnements en espèces cumulés sur le mois (GNF)', 'CNF', 'MONTANT', '200000000', 'LBC_ESPECES'],
+  ['CONF_FRACTIONNEMENT_MARGE', 'Fractionnement : opération « juste sous le plafond » (part du plafond, en deçà)', 'CNF', 'TAUX', '0.1'],
+  ['CONF_FRACTIONNEMENT_NOMBRE', 'Fractionnement : nombre d\'opérations juste sous le plafond dans la journée', 'CNF', 'ENTIER', '3'],
+  ['CONF_RESTITUTIONS_NOMBRE', 'Restitutions de compte de production rapprochées : nombre de demandes', 'CNF', 'ENTIER', '2'],
+  ['CONF_RESTITUTIONS_JOURS', 'Restitutions de compte de production rapprochées : fenêtre (jours)', 'CNF', 'DUREE', '180'],
+  ['CONF_COORDONNEES_NOMBRE', 'Changements fréquents de coordonnées de paiement : nombre', 'CNF', 'ENTIER', '3'],
+  ['CONF_COORDONNEES_JOURS', 'Changements fréquents de coordonnées de paiement : fenêtre (jours)', 'CNF', 'DUREE', '90'],
+  ['CONF_SINISTRE_PRECOCE_JOURS', 'Sinistre déclaré peu après la souscription : délai depuis la date d\'effet (jours)', 'CNF', 'DUREE', '60'],
+  ['CONF_DEMANDE_DROIT_JOURS', 'Délai de réponse à une demande d\'exercice de droits (jours ouvrables)', 'CNF', 'DUREE', '20'],
+  ['CONF_CONSERVATION_DOSSIERS_ANS', 'Conservation des dossiers de souscription non aboutis (ans)', 'CNF', 'DUREE', '2'],
+  ['CONF_CONSERVATION_PROSPECTS_ANS', 'Conservation des prospects non convertis (ans)', 'CNF', 'DUREE', '3'],
 ];
 
 /** Modèles de notification nécessaires au socle. */
@@ -779,8 +805,10 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
   },
   {
     code: 'RECAPITULATIF_SOUSCRIPTION', libelle: 'Récapitulatif de souscription',
-    contenu: ['# Récapitulatif de votre souscription', 'Dossier {{dossier}}', ...CONTRAT, '---',
-      'En saisissant le code reçu par SMS, vous acceptez ce récapitulatif, qui vaut bulletin d\'adhésion une fois la prime payée. Aucune déclaration de santé ne vous est demandée.'].join('\n'),
+    contenu: ['# Récapitulatif de votre souscription', 'Dossier {{dossier}}', ...CONTRAT,
+      '## Vos déclarations', '{{#declarations}}- {{libelle}}', '{{/declarations}}',
+      '## Vos données personnelles', 'La Compagnie traite vos données personnelles et celles des assurés, y compris les données de santé nécessaires aux prestations, pour la gestion du contrat (loi L/2016/037/AN). Vous pouvez exercer vos droits d\'accès, de rectification, d\'opposition, de limitation et d\'effacement depuis votre espace ou au bureau.', '---',
+      'En saisissant le code reçu par SMS, vous acceptez ce récapitulatif, qui vaut bulletin d\'adhésion une fois la prime payée, certifiez exactes vos déclarations et consentez au traitement de vos données, y compris de santé. Aucune déclaration de santé ne vous est demandée.'].join('\n'),
   },
   {
     code: 'BULLETIN_ADHESION', libelle: 'Bulletin d\'adhésion valant conditions particulières',
@@ -959,6 +987,14 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
       'Total pris en charge : {{consommation}}. Rapport sinistres / primes payées : {{sp}}.', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
+    code: 'REPONSE_DEMANDE_DROIT', libelle: 'Réponse à une demande d\'exercice de droits sur les données personnelles',
+    contenu: ['# Réponse à votre demande {{numero}}', 'Destinataire : {{personne}}. Demande reçue le {{recue_le}} : droit {{droit}}.',
+      '## Suite donnée', '{{reponse}}', '## Données traitées', '{{#effacees}}- {{libelle}}', '{{/effacees}}',
+      '## Données conservées au titre d\'une obligation légale', '{{conservees}}',
+      'Ces données sont archivées séparément, chiffrées et accessibles à la seule Conformité ; elles seront purgées le {{purge}} au plus tard (loi L/2016/037/AN ; conservation des pièces comptables et des dossiers).',
+      '---', 'Conakry, le {{date_document}}', 'Le responsable conformité'].join('\n'),
+  },
+  {
     code: 'DECLARATION_TAXE', libelle: 'Déclaration de taxe sur primes',
     contenu: ['# Déclaration {{numero}}', 'Taxe : {{taxe}} – période {{periode}}', '| Assiette | Taxe collectée | Solde à reverser |', '| {{assiette}} | {{collecte}} | {{solde}} |', '',
       'Le montant déclaré est égal au solde du compte de taxe de la période.', '---', 'Conakry, le {{date_document}}'].join('\n'),
@@ -987,4 +1023,16 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
       'Conakry, le {{date_document}} – {{societe_raison_sociale}}',
     ].join('\n'),
   },
+];
+
+// ---------------------------------------------------------------- Registre des traitements proposé (CONF-RG-008)
+
+export const REGISTRE_TRAITEMENTS: { traitement: string; finalite: string; categories: string; destinataires: string; transfert: boolean; duree: string }[] = [
+  { traitement: 'Gestion des contrats d\'assurance', finalite: 'Souscription, émission, encaissement, vie du contrat, renouvellement', categories: 'Identité, coordonnées, pièces d\'identité, données du contrat, déclarations (PPE, origine des fonds)', destinataires: 'Services de la Compagnie, agents généraux et leur réseau (dans leur portefeuille)', transfert: false, duree: 'Durée du contrat + 10 ans' },
+  { traitement: 'Prestations santé et carnet de santé', finalite: 'Prises en charge, accords préalables, factures des prestataires, carnet de santé', categories: 'Données de santé (chiffrées), actes, prescriptions', destinataires: 'Médecin-conseil, prestataires agréés en charge, gestionnaires santé (sans données médicales)', transfert: false, duree: 'Durée du contrat + 10 ans' },
+  { traitement: 'Téléconsultation', finalite: 'Consultations à distance par WhatsApp lancées par la plateforme (SAN-RG-074)', categories: 'Identité, téléphone, journal d\'appel, compte rendu médical', destinataires: 'Médecins téléconsultants ; opérateur de messagerie', transfert: true, duree: 'Durée du contrat + 10 ans' },
+  { traitement: 'Notifications SMS et messagerie', finalite: 'Codes à usage unique, avis, rappels', categories: 'Téléphone, courriel, contenu des messages', destinataires: 'Fournisseurs SMS et messagerie', transfert: true, duree: '2 ans' },
+  { traitement: 'Sinistres accident et décès', finalite: 'Déclaration, instruction, expertise, règlement, recours', categories: 'Identité, circonstances, pièces, conclusions médicales (chiffrées)', destinataires: 'Gestionnaires sinistres, médecin-conseil, experts', transfert: false, duree: 'Clôture du dossier + 10 ans' },
+  { traitement: 'Lutte contre le blanchiment et sanctions', finalite: 'Vigilance, criblage, alertes, déclarations de soupçon', categories: 'Identité, opérations financières, listes de sanctions', destinataires: 'Conformité ; cellule de renseignement financier', transfert: false, duree: '10 ans après la fin de la relation' },
+  { traitement: 'Hébergement et sauvegardes', finalite: 'Exploitation de l\'application et continuité', categories: 'Toutes les données de l\'application', destinataires: 'Hébergeur', transfert: false, duree: 'Selon les durées ci-dessus' },
 ];

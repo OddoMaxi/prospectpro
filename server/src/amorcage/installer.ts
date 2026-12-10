@@ -15,7 +15,7 @@ import { creerExercice } from '../modules/comptabilite/exercices.js';
 import { enregistrerSchema } from '../modules/comptabilite/schemas.js';
 import { creerModeleDocument } from '../modules/referentiels/modeles.js';
 import {
-  BRANCHES, CORRESPONDANCE_ETATS, CATEGORIES_IMMOBILISATION, TYPES_PRESTATAIRE, COMPTES_PROPOSES, MODELES_ACHAT, MODELES_REGLEMENT, DELEGATIONS, DEPARTEMENTS, JOURNAUX, MODELES_DOCUMENTS, MOTIFS_BLOCAGE, PIECES_EXIGEES, NATURES_COMPTE, SCHEMAS, FONCTION_ADMIN, FONCTIONS_SYSTEME, INCOMPATIBILITES, MATRICE, MODELES_NOTIFICATION,
+  BRANCHES, CORRESPONDANCE_ETATS, REGISTRE_TRAITEMENTS, CATEGORIES_IMMOBILISATION, TYPES_PRESTATAIRE, COMPTES_PROPOSES, MODELES_ACHAT, MODELES_REGLEMENT, DELEGATIONS, DEPARTEMENTS, JOURNAUX, MODELES_DOCUMENTS, MOTIFS_BLOCAGE, PIECES_EXIGEES, NATURES_COMPTE, SCHEMAS, FONCTION_ADMIN, FONCTIONS_SYSTEME, INCOMPATIBILITES, MATRICE, MODELES_NOTIFICATION,
   PARAMETRES, PROFILS, REGLES_LEGALES,
 } from './referentiel-initial.js';
 
@@ -43,8 +43,8 @@ export async function installer(q: Executant, admin: CompteInitial, direction: C
   const regles = new Map<string, string>();
   for (const r of REGLES_LEGALES) {
     const x = await q.query<{ id: string }>(
-      `INSERT INTO regle_legale (code, texte_reference, description, mode, verrouillee) VALUES ($1,$2,$3,'BLOQUANT',$4) RETURNING id`,
-      [r.code, r.texte, r.description, r.verrouillee]);
+      `INSERT INTO regle_legale (code, texte_reference, description, mode, verrouillee) VALUES ($1,$2,$3,$5,$4) RETURNING id`,
+      [r.code, r.texte, r.description, r.verrouillee, r.mode ?? 'BLOQUANT']);
     regles.set(r.code, x.rows[0]!.id);
   }
   for (const [code, libelle, module, type, defaut, regle, sens] of PARAMETRES) {
@@ -123,6 +123,11 @@ export async function installer(q: Executant, admin: CompteInitial, direction: C
   for (const [i, c] of CORRESPONDANCE_ETATS.entries()) {
     await q.query(`INSERT INTO correspondance_etat (etat, code, rubrique, comptes, signe, mode, section, rang) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [c.etat, c.code, c.rubrique, c.comptes, c.signe ?? '+', c.mode ?? 'NET', c.section, i + 1]);
+  }
+  // CONF-RG-008 : registre des traitements proposé, à compléter et valider par la Conformité
+  for (const r of REGISTRE_TRAITEMENTS) {
+    await q.query(`INSERT INTO registre_traitement (traitement, finalite, categories_donnees, destinataires, transfert_hors_guinee, duree_conservation) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [r.traitement, r.finalite, r.categories, r.destinataires, r.transfert, r.duree]);
   }
   for (const j of JOURNAUX) {
     await q.query(`INSERT INTO journal (code, libelle, type, mode, compte_tresorerie_id, numerotation, rapprochement, ferme) VALUES ($1,$2,$3,$4,$5,'CONTINUE_JOURNAL_EXERCICE',$6,false)`,

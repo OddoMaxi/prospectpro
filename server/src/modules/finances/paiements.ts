@@ -17,6 +17,7 @@ import { publier } from '../../moteurs/evenements.js';
 import { enregistrerOperation, soumettre } from '../../moteurs/validation.js';
 import { genererDocument } from '../../moteurs/documents.js';
 import { exigerPayable } from '../referentiels/coordonnees.js';
+import { exigerOperationsAutorisees } from '../conformite/sanctions.js';
 import { tresorerieDe } from './tresorerie.js';
 
 export type TypeOrdre = 'PRESTATAIRE' | 'INDEMNITE' | 'COMMISSION' | 'REMBOURSEMENT_DEPOT' | 'FOURNISSEUR' | 'TAXE' | 'RIST' | 'REMBOURSEMENT_ATTENTE';
@@ -40,6 +41,7 @@ export async function ordonnerPaiement(q: Executant, acteur: Acteur, d: {
 }): Promise<{ ordreId: string; numero: string; demandeValidation: string }> {
   exiger(Number.isInteger(d.montant) && d.montant > 0, 'MONTANT_INVALIDE', 'Montant invalide');
   exiger(executions.has(d.type), 'TYPE_ORDRE_INCONNU', `Aucune exécution enregistrée pour les paiements de type ${d.type}`, 500);
+  await exigerOperationsAutorisees(q, [d.beneficiaireTiersId]); // CA-CONF-01
   const c = (await q.query<{ tiers_id: string; statut: string }>('SELECT tiers_id, statut FROM coordonnee_paiement WHERE id = $1', [d.coordonneeId])).rows[0];
   exiger(c && c.tiers_id === d.beneficiaireTiersId && c.statut === 'VERIFIEE', 'COORDONNEE_INVALIDE', 'Le paiement vise des coordonnées vérifiées au nom du bénéficiaire (REF-RG-005)');
   const id = crypto.randomUUID();
@@ -78,6 +80,7 @@ export async function executerOrdre(q: Executant, acteur: Acteur, ordreId: strin
   const valideurs = (await q.query<{ valideur_id: string }>('SELECT valideur_id FROM validation_etape WHERE demande_validation_id = $1', [o.demande_validation_id])).rows.map(r => r.valideur_id);
   if (o.initiateur_id === acteur.utilisateurId || valideurs.includes(acteur.utilisateurId!)) throw interdit('L\'exécutant d\'un paiement n\'en est ni l\'ordonnateur ni le valideur');
   await exigerPayable(q, o.coordonnee_paiement_id, o.beneficiaire_tiers_id);
+  await exigerOperationsAutorisees(q, [o.beneficiaire_tiers_id]);
   const tresorerie = await tresorerieDe(q, 'BANQUE', d.banque);
   const montant = Number(o.montant);
   const beneficiaire = (await q.query<{ nom: string; telephone: string | null }>(`SELECT trim(nom || ' ' || COALESCE(prenoms, '')) AS nom, telephone FROM tiers WHERE id = $1`, [o.beneficiaire_tiers_id])).rows[0]!;

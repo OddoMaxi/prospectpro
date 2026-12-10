@@ -238,7 +238,7 @@ describe('Ordonnanceur', () => {
     await c.connect();
     const planifies = (await c.query(`SELECT name FROM pgboss.schedule ORDER BY name`)).rows.map(r => r.name);
     await c.end();
-    expect(planifies).toEqual(['ages-limites', 'echeances-polices', 'factures-commissions', 'factures-prestataires', 'impayes-article-30', 'journee-comptable', 'mouvements-effectif', 'organisation-differee', 'prescriptions-expirees', 'propositions-expiration', 'rappels-renouvellement', 'rappels-teleconsultation', 'rapports-collectifs', 'reclamations-escalade', 'regularisations-collectifs', 'relances-pieces-sinistres', 'relances-recours', 'renouvellement-collectifs', 'reprise-garanties', 'scellement-ecritures', 'societe-du-jour', 'urgences-provisoires']);
+    expect(planifies).toEqual(['ages-limites', 'echeances-polices', 'factures-commissions', 'factures-prestataires', 'impayes-article-30', 'journee-comptable', 'mouvements-effectif', 'organisation-differee', 'prescriptions-expirees', 'propositions-expiration', 'purge-donnees', 'rappels-renouvellement', 'rappels-teleconsultation', 'rapports-collectifs', 'reclamations-escalade', 'regularisations-collectifs', 'relances-pieces-sinistres', 'relances-recours', 'renouvellement-collectifs', 'reprise-garanties', 'scellement-ecritures', 'societe-du-jour', 'urgences-provisoires']);
     await arreter();
   }, 30_000);
 });

@@ -1,4 +1,5 @@
 /** Application HTTP du serveur cible. */
+import { routesConformite } from './http/routes-conformite.js';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import express from 'express';
@@ -62,7 +63,7 @@ export function creerApplication(config: Config) {
   app.use('/api', routesPubliques());
   app.use('/api', routesEnLignePubliques(ctx, config));
   app.use('/api/admin', authentifier(ctx), routesAdministration());
-  app.use('/api', authentifier(ctx), routesReferentiels(ctx), routesCatalogue(), routesSocle(), routesComptabilite(), routesCommercial(), routesProduction(), routesRemuneration(), routesFinances(), routesAgent(), routesReseau(), routesCanalDigital(), routesSante(), routesSinistres());
+  app.use('/api', authentifier(ctx), routesReferentiels(ctx), routesCatalogue(), routesSocle(), routesComptabilite(), routesCommercial(), routesProduction(), routesRemuneration(), routesFinances(), routesAgent(), routesReseau(), routesCanalDigital(), routesSante(), routesSinistres(), routesConformite());
   app.use('/api', (_req, res) => { res.status(404).json({ code: 'NON_TROUVE', message: 'Route inconnue' }); });
   // Interface (application monopage) : fichiers statiques, puis page d'entrée pour toute autre adresse hors /api
   const web = resolve(config.WEB_DIR);

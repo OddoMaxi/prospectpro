@@ -130,6 +130,7 @@ function ChoixFormule({ offre, espace, ouvrir, agir, enCours }: { offre: Offre |
     {espace && <MesSinistres />}
     {espace && <MesIndemnites />}
     {!!espace?.polices.length && <CodeSecours />}
+    {espace && <MesDonnees />}
     {!!espace?.polices.length && <Teleconsultation />}
     {!!espace?.polices.length && <MonCarnet />}
     {!!espace?.polices.length && <section className="el-carte"><h2>Mes contrats</h2>{espace.polices.map(p => <div key={p.id} className="el-ligne"><b className="code">{p.numero}</b><span>{p.produit}</span><span className="doux">échéance {date(p.echeance)}</span></div>)}</section>}
@@ -422,6 +423,33 @@ function CodeSecours() {
     <div className="el-actions"><button className="bouton" disabled={d.code.length !== 6} onClick={() => void api('POST', `/public/en-ligne/cartes/${d.carteId}/code-secours`, { code: d.code }, session?.jeton)
       .then(() => { setMessage({ ok: true, texte: 'Code de secours enregistré.' }); setD({ ...d, code: '' }); }).catch(e => setMessage({ ok: false, texte: (e as Error).message }))}>Enregistrer le code</button>
       <a className="bouton secondaire" href="/annuaire">Annuaire des partenaires</a></div>
+  </section>;
+}
+
+/** CONF-RG-006 : consentements et exercice des droits sur les données personnelles depuis l'espace du client. */
+function MesDonnees() {
+  const session = lire();
+  const [d, setD] = useState<{ consentements: { id: string; type: string; donne_le: string; retire_le: string | null }[]; demandes: { id: string; droit: string; statut: string; reclamation: string; echeance: string; reponse: string | null }[] } | null>(null);
+  const [droit, setDroit] = useState('ACCES');
+  const [precisions, setPrecisions] = useState('');
+  const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null);
+  const charger = useCallback(() => void api<NonNullable<typeof d>>('GET', '/public/en-ligne/donnees-personnelles', undefined, session?.jeton).then(setD).catch(() => undefined), [session?.jeton]);
+  useEffect(charger, [charger]);
+  if (!d) return null;
+  const DROITS: Record<string, string> = { ACCES: 'Obtenir une copie de mes données', RECTIFICATION: 'Corriger mes données', OPPOSITION: 'M\'opposer à un traitement', LIMITATION: 'Limiter le traitement', EFFACEMENT: 'Effacer mes données' };
+  const ETATS: Record<string, string> = { RECUE: 'en cours de traitement', TRAITEE: 'traitée', REFUSEE: 'refusée (voir la réponse)' };
+  return <section className="el-carte"><h2>Mes données personnelles</h2>
+    <ul>{d.consentements.map(c => <li key={c.id}>Consentement {c.type === 'DONNEES_SANTE' ? 'aux données de santé' : 'aux données personnelles'} donné le {new Date(c.donne_le).toLocaleDateString('fr-FR')}{c.retire_le ? ` – retiré le ${new Date(c.retire_le).toLocaleDateString('fr-FR')}` : ''}</li>)}</ul>
+    {d.demandes.map(x => <p key={x.id} className="doux">Demande {x.reclamation} : {DROITS[x.droit]?.toLowerCase()} – {ETATS[x.statut]}{x.statut === 'RECUE' ? `, réponse au plus tard le ${x.echeance.split('-').reverse().join('/')}` : ''}{x.reponse ? `. ${x.reponse}` : ''}</p>)}
+    <div className="formulaire">
+      <div className="champ"><label>Ma demande</label><select value={droit} onChange={e => setDroit(e.target.value)}>{Object.entries(DROITS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+      <div className="champ"><label>Précisions</label><input value={precisions} onChange={e => setPrecisions(e.target.value)} placeholder={droit === 'RECTIFICATION' ? 'Donnée à corriger et valeur exacte' : 'Facultatif'} /></div>
+    </div>
+    {droit === 'EFFACEMENT' && <p className="doux">Les données que la loi nous impose de conserver (pièces comptables et dossiers de moins de dix ans) sont archivées séparément jusqu'à leur échéance ; un effacement n'est possible qu'après la fin de vos contrats et sinistres.</p>}
+    {message && <div className={`message ${message.ok ? 'succes' : 'erreur'}`}>{message.texte}</div>}
+    <div className="el-actions"><button className="bouton" onClick={() => void api<{ reclamation: string; echeance: string }>('POST', '/public/en-ligne/demandes-droits', { droit, precisions: precisions.trim() || undefined }, session?.jeton)
+      .then(r => { setMessage({ ok: true, texte: `Demande ${r.reclamation} enregistrée : réponse au plus tard le ${r.echeance.split('-').reverse().join('/')}.` }); setPrecisions(''); charger(); })
+      .catch(e => setMessage({ ok: false, texte: (e as Error).message }))}>Envoyer ma demande</button></div>
   </section>;
 }
 

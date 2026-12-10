@@ -89,6 +89,10 @@ export const MENU: Rubrique[] = [
   {
     rubrique: 'Conformité', entrees: [
       { libelle: 'Alertes', chemin: '/conformite/alertes', droit: 'ALERTES_CONFORMITE:CONSULTER' },
+      { libelle: 'Vigilance', chemin: '/conformite/vigilance', droit: 'VIGILANCE:CONSULTER' },
+      { libelle: 'Sanctions et criblage', chemin: '/conformite/sanctions', droit: 'CRIBLAGE:CONSULTER' },
+      { libelle: 'Déclarations de soupçon', chemin: '/conformite/declarations', droit: 'DECLARATIONS_SOUPCON:CONSULTER' },
+      { libelle: 'Données personnelles', chemin: '/conformite/donnees-personnelles', droit: 'DONNEES_PERSONNELLES:CONSULTER' },
     ],
   },
   {

@@ -31,7 +31,7 @@ const leverRefus = <T>(x: T | Refus): T => { if (x instanceof Refus) throw x.err
 
 /** Fonction du système qui protège les documents d'un objet ; les autres objets arrivent avec leurs modules. */
 const FONCTION_DE_L_OBJET: Record<string, string> = {
-  tiers: 'TIERS', reclamation: 'RECLAMATIONS', societe: 'SOCIETE',
+  tiers: 'TIERS', reclamation: 'RECLAMATIONS', societe: 'SOCIETE', demande_droit: 'DONNEES_PERSONNELLES',
   // Lot 2
   intervenant: 'AGREMENT', police: 'SOUSCRIPTION', dossier_souscription: 'SOUSCRIPTION', compte_production: 'COMPTE_PRODUCTION', approvisionnement: 'COMPTE_PRODUCTION',
   mandat_affectation: 'COMPTE_PRODUCTION', facture_commission: 'FACTURE_COMMISSION', ordre_paiement: 'PAIEMENT', piece_comptable: 'ECRITURE_MANUELLE',

@@ -6,6 +6,7 @@
  *   déclenche une alerte au titulaire et ouvre un délai de carence (COORDONNEE_CARENCE_HEURES) avant le premier paiement.
  * - Un paiement sortant n'est possible que vers une coordonnée vérifiée, hors carence, au nom du bénéficiaire (`exigerPayable`).
  */
+import { controlerCoordonnees } from '../conformite/surveillance.js';
 import { randomUUID } from 'node:crypto';
 import type { Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
@@ -54,6 +55,7 @@ export async function proposerCoordonnee(q: Executant, acteur: Acteur, chiffreme
     typeOperation: OPERATION_COORDONNEE, objetType: 'coordonnee_paiement', objetId: id,
     donnees: { tiersId: d.tiersId, type: d.type, etablissement: d.etablissement, finNumero: numero.slice(-4), intitule: d.intitule, nomTitulaire, concordance, remplaceId: d.remplaceId ?? null },
   });
+  await controlerCoordonnees(q, acteur, d.tiersId); // CONF-RG-004
   return { id, demandeValidation: demande.id, concordance };
 }
 

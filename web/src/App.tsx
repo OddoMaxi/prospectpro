@@ -37,6 +37,7 @@ import { PageRapprochement } from './pages/finances/Rapprochement';
 import { SouscriptionEnLigne } from './enligne/SouscriptionEnLigne';
 import { PageCanalDigital } from './pages/commercial/CanalDigital';
 import { PageAlertesConformite, PageImpayes } from './pages/production/Impayes';
+import { PageCriblage, PageDeclarations as PageDeclarationsSoupcon, PageDonneesPersonnelles, PageVigilance } from './pages/conformite/Conformite';
 import { PageFichePrestataire, PageNomenclaturesSante, PagePrestataires, PageProfessionnels } from './pages/sante/Prestataires';
 import { PortailPrestataire } from './prestataire/Portail';
 import { PageCartes } from './pages/sante/Cartes';
@@ -100,6 +101,10 @@ export function App() {
         <Route path="sinistres/:id" element={<Protege droit="DECISION_SINISTRE:CONSULTER"><PageFicheSinistre /></Protege>} />
         <Route path="production/impayes" element={<Protege droit="AVENANT:CONSULTER"><PageImpayes /></Protege>} />
         <Route path="conformite/alertes" element={<Protege droit="ALERTES_CONFORMITE:CONSULTER"><PageAlertesConformite /></Protege>} />
+        <Route path="conformite/vigilance" element={<Protege droit="VIGILANCE:CONSULTER"><PageVigilance /></Protege>} />
+        <Route path="conformite/sanctions" element={<Protege droit="CRIBLAGE:CONSULTER"><PageCriblage /></Protege>} />
+        <Route path="conformite/declarations" element={<Protege droit="DECLARATIONS_SOUPCON:CONSULTER"><PageDeclarationsSoupcon /></Protege>} />
+        <Route path="conformite/donnees-personnelles" element={<Protege droit="DONNEES_PERSONNELLES:CONSULTER"><PageDonneesPersonnelles /></Protege>} />
         <Route path="commercial/canal-digital" element={<Protege droit="SOUSCRIPTION_EN_LIGNE:CONSULTER"><PageCanalDigital /></Protege>} />
         <Route path="commercial/mouvements" element={<Protege droit="MOUVEMENT_PORTEFEUILLE:CONSULTER"><PageMouvementsPortefeuille /></Protege>} />
         <Route path="commercial/factures" element={<Protege droit="FACTURE_COMMISSION:CONSULTER"><PageFacturesCommissions /></Protege>} />

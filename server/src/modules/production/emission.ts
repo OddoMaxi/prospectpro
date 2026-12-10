@@ -5,6 +5,8 @@
  * Transaction unique : contrôle du solde, numéro de police, quittance, activation du contrat, documents, écritures EVT-02
  * (constatation, perception, commission), débit du compte de production. En cas d'échec d'une étape, rien n'est enregistré.
  */
+import { exigerOperationsAutorisees } from '../conformite/sanctions.js';
+import { exigerVigilanceValidee } from '../conformite/vigilance.js';
 import { agentDe, convertirProspect, relationExistante } from '../commercial/prospects.js';
 import { controlerConcentrationCode } from '../conformite/alertes.js';
 import { creerCartes } from '../sante/cartes.js';
@@ -114,6 +116,8 @@ export async function emettre(q: Executant, acteur: Acteur, dossierId: string) {
     ({ agentId } = await acteurEmetteur(q, acteur, d));
   }
   await exigerFicheComplete(q);
+  await exigerOperationsAutorisees(q, [d.souscripteur_id]); // CA-CONF-01
+  await exigerVigilanceValidee(q, dossierId); // CONF-RG-001
   const anomalies = await controlerDossier(q, d);
   if (anomalies.length) throw new ErreurMetier('DOSSIER_INCOMPLET', `Émission impossible : ${anomalies.join(' ; ')}`, 422, { anomalies });
   exiger(d.acceptation_preuve_id, 'ACCEPTATION_REQUISE', 'Le client n\'a pas accepté le récapitulatif (étape 7, DIG-RG-002)');
@@ -136,6 +140,7 @@ export async function emettre(q: Executant, acteur: Acteur, dossierId: string) {
     // COM-RG-021, 023 : solde vérifié sous verrou avant toute écriture
     cp = await lireCompteProduction(q, (await compteProductionDuBureau(q, d.bureau_id)).id, true);
     exiger(cp.statut === 'ACTIF', 'COMPTE_PRODUCTION_GELE', 'Compte de production gelé ou clôturé : émission impossible');
+    await exigerOperationsAutorisees(q, [cp.tiers_id]);
     if (cp.solde < tarif.primeTotale) {
       throw new ErreurMetier('SOLDE_INSUFFISANT', `Solde insuffisant : il manque ${gnf(tarif.primeTotale - cp.solde)}`, 422, { solde: cp.solde, manque: tarif.primeTotale - cp.solde });
     }

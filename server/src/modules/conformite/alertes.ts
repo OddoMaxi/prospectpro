@@ -20,6 +20,13 @@ export const TYPES_ALERTE: Record<string, string> = {
   ACCES_URGENCE_CARNET: 'Accès d\'urgence au carnet de santé (SAN-RG-051)',
   DECLARATION_DECES_ERRONEE: 'Déclaration de décès reconnue erronée (CA-SIN-10)',
   CONSULTATIONS_RAPPROCHEES: 'Consultations de même spécialité rapprochées dans des structures différentes (SAN-RG-024)',
+  LISTE_SANCTIONS: 'Correspondance potentielle avec une liste de sanctions (CONF-RG-003)',
+  PLAFOND_ESPECES: 'Approvisionnements en espèces au-delà des plafonds (CONF-RG-004)',
+  FRACTIONNEMENT_ESPECES: 'Approvisionnements en espèces fractionnés juste sous le plafond (CONF-RG-004)',
+  RESTITUTIONS_RAPPROCHEES: 'Restitutions de compte de production rapprochées (CONF-RG-004)',
+  COORDONNEES_FREQUENTES: 'Changements fréquents de coordonnées de paiement (CONF-RG-004)',
+  SINISTRE_PRECOCE: 'Sinistre déclaré peu après la souscription (CONF-RG-004)',
+  VIGILANCE_RENFORCEE: 'Dossier de vigilance renforcée à valider (CONF-RG-001)',
 };
 
 export async function leverAlerte(q: Executant, acteur: Acteur, d: { type: string; objet: { type: string; id: string }; gravite: Gravite; description: string; donnees?: Record<string, unknown> }) {

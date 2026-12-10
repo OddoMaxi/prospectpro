@@ -28,6 +28,7 @@ import { publier } from '../../moteurs/evenements.js';
 import { Refus } from '../auth/service.js';
 import { confirmerAcceptation, demanderAcceptation } from '../documents/acceptation.js';
 import { deposerMotif, leverMotif } from '../droits/blocages.js';
+import { controlerSinistrePrecoce } from '../conformite/surveillance.js';
 import { leverAlerte } from '../conformite/alertes.js';
 import { ouvrirInstruction } from './instruction.js';
 
@@ -192,6 +193,7 @@ export async function confirmerDeclaration(q: Executant, acteur: Acteur, declara
   const instruction = await ouvrirInstruction(q, id);
   if (estDeces(d.type)) await bloquerCarteDefunt(q, acteur, id, de.police_id, d.victimeId);
   await accuseReception(q, acteur, id);
+  await controlerSinistrePrecoce(q, acteur, id);
   await publier(q, acteur, { type: 'SINISTRE_OUVERT', objet: { type: 'sinistre', id }, charge: { numero, type: d.type, police: de.police_id }, cleIdempotence: `sinistre:${id}:ouvert` });
   return { sinistreId: id, numero, existant: false, tardif, doublonProbable: !!proche, piecesManquantes: pieces.map(x => x.libelle), gestionnaire: g?.nom ?? null, rejetPropose: instruction.rejetPropose, precoce: instruction.precoce, provision: instruction.provision };
 }

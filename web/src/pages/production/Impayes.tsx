@@ -101,7 +101,12 @@ function MiseEnDemeure({ i, fermer, apres }: { i: Impaye; fermer: () => void; ap
 // ---------------------------------------------------------------- alertes de conformité
 
 interface Alerte { id: string; type: string; objet_type: string; gravite: string; statut: string; description: string; donnees: Record<string, unknown> | null; decision: string | null; cree_le: string; modifie_le: string | null; traite_par: string | null }
-const TYPES: Record<string, string> = { CONCENTRATION_CODE_PRESCRIPTEUR: 'Concentration sur un code prescripteur' };
+const TYPES: Record<string, string> = {
+  CONCENTRATION_CODE_PRESCRIPTEUR: 'Concentration sur un code prescripteur', ACCIDENTS_REPETES: 'Accidents répétés', TELECONSULTATION_NON_FACTURABLE: 'Téléconsultation non facturable',
+  ACCES_URGENCE_CARNET: 'Accès d\'urgence au carnet', DECLARATION_DECES_ERRONEE: 'Déclaration de décès erronée', CONSULTATIONS_RAPPROCHEES: 'Consultations rapprochées',
+  LISTE_SANCTIONS: 'Liste de sanctions', PLAFOND_ESPECES: 'Plafond des espèces', FRACTIONNEMENT_ESPECES: 'Fractionnement des espèces', RESTITUTIONS_RAPPROCHEES: 'Restitutions rapprochées',
+  COORDONNEES_FREQUENTES: 'Coordonnées de paiement changées souvent', SINISTRE_PRECOCE: 'Sinistre peu après la souscription', VIGILANCE_RENFORCEE: 'Vigilance renforcée',
+};
 const GRAVITES: Record<string, string> = { FORTE: 'rouge', MOYENNE: 'orange', FAIBLE: 'gris' };
 const STATUTS_ALERTE: Record<string, [string, string]> = { OUVERTE: ['Ouverte', 'rouge'], EN_EXAMEN: ['En examen', 'orange'], CLOSE: ['Close', 'gris'] };
 

@@ -8,6 +8,8 @@
  * - Restitution : le compte est GELÉ dès la demande, le solde est figé ; la demande n'est recevable qu'une fois
  *   toutes les émissions du compte hors du délai d'annulation.
  */
+import { exigerOperationsAutorisees } from '../conformite/sanctions.js';
+import { controlerFractionnement, controlerPlafondsEspeces, controlerRestitutions } from '../conformite/surveillance.js';
 import type { Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
 import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
@@ -99,6 +101,8 @@ export async function declarerApprovisionnement(q: Executant, acteur: Acteur, d:
   const cp = await lireCompteProduction(q, d.compteId);
   exiger(cp.statut === 'ACTIF', 'COMPTE_PRODUCTION_GELE', 'Compte de production gelé ou clôturé : approvisionnement impossible (COM-RG-051)');
   if (d.moyen !== 'ESPECES_SIEGE') exiger(d.banque && d.referenceExterne?.trim(), 'REFERENCE_REQUISE', 'Banque ou opérateur et référence de l\'opération obligatoires');
+  await exigerOperationsAutorisees(q, [cp.tiers_id]); // CA-CONF-01
+  if (d.moyen === 'ESPECES_SIEGE') await controlerPlafondsEspeces(q, acteur, cp.id, d.montant);
   const deja = (await q.query<{ n: number }>(`SELECT count(*)::int n FROM approvisionnement_compte WHERE compte_production_id = $1 AND statut = 'CONFIRME'`, [cp.id])).rows[0]!.n;
   // COM-RG-011, CA-COM-24 : premier approvisionnement au moins égal au minimum paramétré
   if (!deja) {
@@ -113,6 +117,7 @@ export async function declarerApprovisionnement(q: Executant, acteur: Acteur, d:
     [id, numero, cp.id, d.moyen, d.montant, d.moyen === 'ESPECES_SIEGE' ? null : `${d.banque}:${d.referenceExterne}`])
     .catch(e => { if (e.code === '23505') throw new ErreurMetier('OPERATION_DEJA_DECLAREE', 'Cette opération bancaire ou de monnaie électronique est déjà enregistrée', 409); throw e; });
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'approvisionnement_compte', objetId: id, apres: { ...d, numero } });
+  if (d.moyen === 'ESPECES_SIEGE') await controlerFractionnement(q, acteur, cp.id); // CA-CONF-03
   // COM-RG-012 : les espèces sont confirmées à la saisie par le caissier
   if (d.moyen === 'ESPECES_SIEGE') return { id, numero, ...(await confirmerApprovisionnement(q, acteur, id)) };
   return { id, numero, statut: 'DECLARE' as const };
@@ -126,6 +131,7 @@ export async function confirmerApprovisionnement(q: Executant, acteur: Acteur, i
   exiger(a.statut === 'DECLARE', 'DEJA_TRAITE', 'Approvisionnement déjà confirmé ou rejeté', 409);
   const cp = await lireCompteProduction(q, a.compte_production_id);
   await exigerTiersDistinct(q, acteur, cp);
+  await exigerOperationsAutorisees(q, [cp.tiers_id]);
   exiger(cp.statut === 'ACTIF', 'COMPTE_PRODUCTION_GELE', 'Compte de production gelé : cet approvisionnement est à rejeter, puis à rembourser (COM-RG-051)');
   const montant = Number(a.montant);
   const banque = a.reference_externe?.split(':')[0] ?? null;
@@ -183,6 +189,7 @@ export async function demanderRestitution(q: Executant, acteur: Acteur, d: {
 }) {
   if (d.motif === 'DEMANDE_MOTIVEE') exiger(d.justification?.trim(), 'JUSTIFICATION_REQUISE', 'Une demande motivée expose ses motifs');
   const cp = await lireCompteProduction(q, d.compteId, true);
+  await exigerOperationsAutorisees(q, [cp.tiers_id]);
   exiger(cp.statut === 'ACTIF' || (cp.statut === 'GELE' && cp.motif_gel === 'SUSPENSION'), 'DEMANDE_EN_COURS', 'Une restitution est déjà en cours ou le compte est clôturé', 409);
   // COM-RG-051, CA-COM-17 : recevable une fois toutes les émissions hors du délai d'annulation
   const a = await recevableA(q, cp.id);
@@ -207,6 +214,7 @@ export async function demanderRestitution(q: Executant, acteur: Acteur, d: {
     [id, cp.id, d.motif, d.justification ?? null, d.justificatifDocumentId ?? null, cp.solde, sommesDues, cp.solde - sommesDues, d.coordonneePaiementId, demande.id,
       d.motif === 'FIN_ACTIVITE' ? 'CLOTURE' : 'REPRISE_ACTIVITE']);
   await journaliser(q, { ...acteur.trace(), action: 'CREATION', objetType: 'demande_restitution', objetId: id, apres: { ...d, soldeFige: cp.solde } });
+  await controlerRestitutions(q, acteur, cp.id);
   return { id, demandeValidation: demande.id, soldeFige: cp.solde, montant: cp.solde - sommesDues };
 }
 

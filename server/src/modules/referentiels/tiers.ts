@@ -10,6 +10,7 @@ import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
 import { journaliser } from '../../moteurs/audit.js';
 import { attribuer } from '../../moteurs/numerotation.js';
 import { entier } from '../../moteurs/parametres.js';
+import { criblerTiers } from '../conformite/sanctions.js';
 
 export const schemaTiers = z.object({
   nature: z.enum(['PHYSIQUE', 'MORALE']),
@@ -122,6 +123,7 @@ export async function creerTiers(q: Executant, acteur: Acteur, donnees: DonneesT
     ...acteur.trace(), action: 'CREATION', objetType: 'tiers', objetId: id,
     apres: { ...t, code_tiers: code, decision_doublon: decisionDoublon ?? null, score_doublon_max: max || null },
   });
+  await criblerTiers(q, acteur, id); // CONF-RG-003
   return id;
 }
 
@@ -148,5 +150,6 @@ export async function modifierTiers(q: Executant, acteur: Acteur, id: string, ve
     ...acteur.trace(), action: 'MODIFICATION', objetType: 'tiers', objetId: id,
     avant: Object.fromEntries(champs.map(([k]) => [k, avant[k]])), apres: Object.fromEntries(champs),
   });
+  if (champs.some(([k]) => ['nom', 'prenoms', 'date_naissance', 'numero_piece', 'nif', 'rccm'].includes(k))) await criblerTiers(q, acteur, id);
   return r.rows[0];
 }

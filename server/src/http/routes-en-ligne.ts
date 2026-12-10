@@ -6,6 +6,7 @@
  * - Confirmation de paiement par l'opérateur : signée (HMAC-SHA256 du corps avec le secret partagé). En développement
  *   et en recette, un paiement simulé remplace l'interface de l'opérateur.
  */
+import { consentementsDe, DROITS, enregistrerDemandeDroit, listerDemandesDroits } from '../modules/conformite/donnees.js';
 import { prescriptionsDuClient } from '../modules/sante/ordonnances.js';
 import { annulerRdv, creneauxDisponibles, rdvDuClient, reserverRdv, AVERTISSEMENT } from '../modules/sante/teleconsultation.js';
 import { annuaire } from '../modules/sante/annuaire.js';
@@ -103,6 +104,14 @@ export function routesEnLignePubliques(ctx: ContexteAuth, config: Config): Route
   const s = Router();
   s.use(sessionEnLigne(ctx));
   s.get(`/moi`, async (req, res) => { res.json(await espaceClient(getPool(), req.clientEnLigne!)); });
+  // CONF-RG-006 : consentements et exercice des droits depuis l'espace du client
+  s.get('/donnees-personnelles', async (req, res) => {
+    res.json({ consentements: await consentementsDe(getPool(), req.clientEnLigne!), demandes: await listerDemandesDroits(getPool(), { tiersId: req.clientEnLigne! }) });
+  });
+  s.post('/demandes-droits', async (req, res) => {
+    const d = z.object({ droit: z.enum(DROITS), precisions: z.string().max(2000).optional() }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => enregistrerDemandeDroit(q, req.acteur, { ...d, tiersId: req.clientEnLigne!, canal: 'APPLICATION' })));
+  });
   s.post(`/dossiers`, async (req, res) => {
     const d = z.object({ formuleId: uuid, codePrescripteur: z.string().max(20).optional() }).parse(req.body);
     res.status(201).json(await ecrire(req, q => ouvrirDossierEnLigne(q, req.acteur, req.clientEnLigne!, d)));

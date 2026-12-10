@@ -21,6 +21,8 @@ import { genererDocument } from '../../moteurs/documents.js';
 import { conditionsGarantieDeces, controlerQuotites, formuleEnVigueur, tarifer, type Tarification } from '../catalogue/service.js';
 import { confirmerAcceptation, demanderAcceptation } from '../documents/acceptation.js';
 import { Refus } from '../auth/service.js';
+import { evaluerVigilance } from '../conformite/vigilance.js';
+import { recueillirConsentements } from '../conformite/donnees.js';
 
 export const schemaDonnees = z.object({
   dateEffet: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -35,6 +37,8 @@ export const schemaDonnees = z.object({
   /** Preuves du consentement de chaque assuré autre que le souscripteur à la garantie décès (art. 193, REF-RG-034). */
   consentementsDeces: z.array(z.object({ tiersId: z.uuid(), preuveId: z.uuid(), autorisationRepresentant: z.boolean().optional() })).default([]),
   pieces: z.array(z.object({ tiersId: z.uuid(), type: z.string(), documentId: z.uuid() })).default([]),
+  /** CONF-RG-002 : déclarations du souscripteur, validées par le code d'acceptation du récapitulatif. */
+  declarationsConformite: z.object({ pep: z.boolean().default(false), origineFonds: z.string().trim().max(500).optional() }).optional(),
 });
 export type DonneesDossier = z.infer<typeof schemaDonnees>;
 
@@ -181,6 +185,10 @@ export async function variablesContrat(q: Executant, d: Dossier, numeroPolice: s
     beneficiaires: x.beneficiaires?.mode === 'NOMINATIVE' ? x.beneficiaires.liste.map(b => ({ nom: nom(b.tiersId), quotite: `${b.quotite} %` }))
       : [{ nom: 'Clause type du produit (conjoints, à défaut enfants, à défaut héritiers)', quotite: '100 %' }],
     prime_nette: fmt(d.prime_nette), accessoires: fmt(d.accessoires), taxes: fmt(d.taxes), prime_totale: fmt(d.prime_totale),
+    declarations: [
+      { libelle: `Personne politiquement exposée, ou proche d'une telle personne : ${x.declarationsConformite?.pep ? 'oui' : 'non'}` },
+      ...(x.declarationsConformite?.origineFonds ? [{ libelle: `Origine des fonds : ${x.declarationsConformite.origineFonds}` }] : []),
+    ],
   };
 }
 
@@ -188,6 +196,10 @@ export async function variablesContrat(q: Executant, d: Dossier, numeroPolice: s
 export async function presenterRecapitulatif(q: Executant, acteur: Acteur, dossierId: string) {
   const d = await lireDossier(q, dossierId, true);
   exiger(d.prime_totale !== null, 'TARIF_ABSENT', 'Tarifer le dossier avant de présenter le récapitulatif (étape 6)');
+  // CONF-RG-002 : au-delà du seuil, le client déclare l'origine des fonds, validée avec le récapitulatif
+  if (Number(d.prime_totale) >= await entier(q, 'CONF_ORIGINE_FONDS_SEUIL')) {
+    exiger(d.donnees.declarationsConformite?.origineFonds?.trim(), 'ORIGINE_FONDS_REQUISE', 'Prime au-delà du seuil : l\'origine des fonds déclarée par le client est obligatoire (CONF-RG-002)');
+  }
   const doc = await genererDocument(q, acteur, {
     modeleCode: 'RECAPITULATIF_SOUSCRIPTION', typeDocument: 'RECAPITULATIF_SOUSCRIPTION', objet: { type: 'dossier_souscription', id: dossierId },
     variables: await variablesContrat(q, d, 'à attribuer à l\'émission'),
@@ -205,6 +217,9 @@ export async function accepterRecapitulatif(q: Executant, acteur: Acteur, dossie
   const r = await confirmerAcceptation(q, acteur, { documentId, signataireId: d.souscripteur_id, code, assiste: true });
   if (r instanceof Refus) return r;
   await q.query('UPDATE dossier_souscription SET acceptation_preuve_id = $2 WHERE id = $1', [dossierId, r.preuveId]);
+  // CONF-RG-006 : consentements recueillis à la souscription ; CONF-RG-001, 002 : niveau de vigilance et déclarations
+  await recueillirConsentements(q, acteur, d.souscripteur_id, r.preuveId);
+  await evaluerVigilance(q, acteur, dossierId);
   return r;
 }
 

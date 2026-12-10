@@ -3,6 +3,7 @@
  * par échéance même avec plusieurs serveurs) et distribution continue des événements métier.
  * Fuseau : Africa/Conakry. Chaque traitement s'exécute dans sa transaction, au nom du système, et il est journalisé.
  */
+import { purgerDonnees } from './modules/conformite/donnees.js';
 import { produireRapportsTrimestriels } from './modules/production/rapportCollectif.js';
 import { relancerPieces } from './modules/sinistres/declaration.js';
 import { relancerRecours } from './modules/sinistres/reglement.js';
@@ -79,6 +80,8 @@ export const TRAITEMENTS: Traitement[] = [
   quotidien('relances-recours', 'Relances des recours reconnus non encaissés (SIN-RG-035)', '30 8 * * *', q => relancerRecours(q)),
   // Le 1er de chaque trimestre, rapport anonyme du trimestre écoulé à chaque contrat collectif (ETA-RG-003)
   quotidien('rapports-collectifs', 'Rapports trimestriels anonymes des contrats collectifs (ETA-RG-003)', '0 3 1 1,4,7,10 *', q => produireRapportsTrimestriels(q, systeme, aujourdhui())),
+  // Le 2 de chaque mois, purge des données arrivées au terme de leur conservation (CONF-RG-007)
+  quotidien('purge-donnees', 'Purge des données au terme de leur durée de conservation (CONF-RG-007)', '0 2 2 * *', q => purgerDonnees(q, systeme)),
   quotidien('reclamations-escalade', 'Escalade des réclamations sans réponse à l\'échéance (§ 8.10)', '0 7 * * *', q => escaladerReclamations(q, systeme)),
 ];
 
