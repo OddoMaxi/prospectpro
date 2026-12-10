@@ -48,12 +48,33 @@ services:
       DG_MOT_DE_PASSE: ${DG_MOT_DE_PASSE:?DG_MOT_DE_PASSE manquant dans .env.recette}
     volumes:
       - stockage:/app/stockage
-    ports:
-      - "${RECETTE_PORT:-8080}:4100"
     depends_on:
       db:
         condition: service_healthy
 
+  # HTTPS : certificat Let's Encrypt automatique ; le routeur commun du VPS (/opt/edge) lui transmet le domaine de recette
+  caddy:
+    image: caddy:2-alpine
+    container_name: prospectpro_recette_caddy
+    restart: unless-stopped
+    environment:
+      RECETTE_DOMAINE: ${RECETTE_DOMAINE:?RECETTE_DOMAINE manquant dans .env.recette}
+    volumes:
+      - ./deploiement/Caddyfile.recette:/etc/caddy/Caddyfile:ro
+      - caddy_donnees:/data
+      - caddy_config:/config
+    networks:
+      - default
+      - edge_network
+    depends_on:
+      - app
+
 volumes:
   base:
   stockage:
+  caddy_donnees:
+  caddy_config:
+
+networks:
+  edge_network:
+    external: true

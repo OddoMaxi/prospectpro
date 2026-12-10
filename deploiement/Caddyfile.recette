@@ -1,0 +1,12 @@
+# Recette : HTTPS automatique (Let's Encrypt) pour le domaine de recette, transmis à l'application.
+{$RECETTE_DOMAINE} {
+	encode gzip
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy app:4100
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
