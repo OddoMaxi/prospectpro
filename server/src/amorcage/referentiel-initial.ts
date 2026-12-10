@@ -193,6 +193,7 @@ export const DELEGATIONS: { type: string; niveaux: { niveau: number; profils: st
   { type: 'PARAMETRAGE_REGLE_LEGALE', niveaux: [{ niveau: 1, profils: ['COMITE_PARAMETRAGE'] }, { niveau: 2, profils: ['CONFORMITE'] }] },
   { type: 'FICHE_SOCIETE', niveaux: [{ niveau: 1, profils: ['DAF', 'DIRECTION_GENERALE'] }] },
   { type: 'COORDONNEE_PAIEMENT', niveaux: [{ niveau: 1, profils: ['COMPTABLE', 'DAF'] }] },
+  { type: 'FUSION_TIERS', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
   { type: 'CATALOGUE', niveaux: [{ niveau: 1, profils: ['COMITE_PARAMETRAGE'] }] },
   { type: 'SCHEMA_COMPTABLE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
   { type: 'EXTOURNE_ECRITURE', niveaux: [{ niveau: 1, profils: ['DAF'] }] },
@@ -350,6 +351,12 @@ export const PARAMETRES: P[] = [
   ['COLLECTIF_TIERS_RESPONSABLE', 'Collectif des tiers responsables (recours à encaisser)', 'FIN', 'TEXTE', '4162'],
   ['FIN_LONGUEUR_AUXILIAIRES', 'Longueur des comptes auxiliaires', 'FIN', 'ENTIER', '10'],
   ['FIN_EXERCICES_OUVERTS_MAX', 'Exercices ouverts simultanément', 'FIN', 'ENTIER', '2'],
+  // FIN-RG-077 : monnaie de tenue unique ; code et décimales figés dès la première écriture, séparateurs modifiables
+  ['FIN_MONNAIE_LIBELLE', 'Monnaie de tenue de compte : libellé', 'FIN', 'TEXTE', 'Franc guinéen'],
+  ['FIN_MONNAIE_CODE', 'Monnaie de tenue de compte : code ISO (figé dès la première écriture)', 'FIN', 'TEXTE', 'GNF'],
+  ['FIN_MONNAIE_DECIMALES', 'Monnaie de tenue de compte : nombre de décimales (figé dès la première écriture)', 'FIN', 'ENTIER', '0'],
+  ['FIN_MONNAIE_SEPARATEUR_MILLIERS', 'Monnaie de tenue de compte : séparateur des milliers (affichage et exports)', 'FIN', 'TEXTE', ' '],
+  ['FIN_MONNAIE_SEPARATEUR_DECIMALES', 'Monnaie de tenue de compte : séparateur des décimales (affichage et exports)', 'FIN', 'TEXTE', ','],
   ['FIN_FICHIER_ECRITURES_SEPARATEUR', 'Fichier des écritures : séparateur des colonnes (| ou ; ou TAB)', 'FIN', 'TEXTE', '|'],
   ['FIN_COMPTE_RESULTAT_INSTANCE', 'Compte du résultat en instance d\'affectation (à-nouveaux, FIN-RG-066)', 'FIN', 'TEXTE', '1301'],
   ['FIN_IBNR_HISTORIQUE_EXERCICES', 'Sinistres non déclarés : exercices clôturés au-delà desquels le montant est fixé par l\'actuaire', 'FIN', 'ENTIER', '3'],
@@ -735,6 +742,8 @@ export const SCHEMAS: { codeEvt: string; typeEvenement: string; journal: string;
   { codeEvt: 'EVT-26', typeEvenement: 'FRAIS_HORS_PRIME_FACTURES', journal: 'ENC', libelle: 'Frais hors prime {{reference}}', lignes: [d('TRESORERIE', 'TOTAL'), c('7511', 'ACCESSOIRES'), c('TAXES', '*')] },
   { codeEvt: 'EVT-27', typeEvenement: 'FACTURE_COMMISSION_AFFECTEE', journal: 'AUT', libelle: 'Affectation facture de commissions {{reference}} au compte de production',
     lignes: [d('COMMISSIONS_A_PAYER', 'BRUT'), c('4371', 'RETENUE'), c('COMPTE_PRODUCTION', 'NET')] },
+  // REF-RG-002, CA-FIN-12 : fusion de doublons ; soldes des auxiliaires de la fiche fusionnée transférés à la fiche conservée
+  { codeEvt: 'EVT-28', typeEvenement: 'TIERS_FUSIONNES', journal: 'AUT', libelle: 'Fusion {{absorbe}} dans {{conserve}}', lignes: [d('DEBIT', '*'), c('CREDIT', '*')] },
 ];
 
 /** Modèles de documents nécessaires au lot 2 (annexe F), modifiables ensuite par le comité. */
@@ -985,6 +994,12 @@ export const MODELES_DOCUMENTS: { code: string; libelle: string; contenu: string
       '## Primes', 'Primes appelées sur le trimestre : {{appelees}} ; payées : {{payees}}.',
       '## Consommation de soins', '| Grande famille de soins | Prestations | Montant pris en charge |', '{{#familles}}| {{famille}} | {{prestations}} | {{montant}} |', '{{/familles}}',
       'Total pris en charge : {{consommation}}. Rapport sinistres / primes payées : {{sp}}.', '---', 'Conakry, le {{date_document}}'].join('\n'),
+  },
+  {
+    code: 'FUSION_TIERS', libelle: 'Procès-verbal de fusion de fiches tiers',
+    contenu: ['# Fusion de fiches tiers', 'Fiche fusionnée : {{absorbe}}', 'Fiche conservée : {{conserve}}', 'Motif : {{motif}}',
+      '## Transferts de soldes', '| Auxiliaire d\'origine | Auxiliaire conservé | Collectif | Solde transféré |', '{{#transferts}}| {{de}} | {{vers}} | {{collectif}} | {{montant}} |', '{{/transferts}}',
+      'Les écritures d\'origine restent inchangées ; la fiche fusionnée est mise en sommeil et rattachée à la fiche conservée (REF-RG-002).', '---', 'Conakry, le {{date_document}}'].join('\n'),
   },
   {
     code: 'REPONSE_DEMANDE_DROIT', libelle: 'Réponse à une demande d\'exercice de droits sur les données personnelles',

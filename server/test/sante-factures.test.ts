@@ -79,7 +79,7 @@ describe('Facture de prestation (SAN-RG-040, 046)', () => {
 });
 
 describe('Facture mensuelle et paiement (SAN-RG-041 à 045)', () => {
-  it('CA-SAN-06 et 10 : une facture unique par structure, détaillée par médecin ; contestation ; soumission, validation (EVT-08), alerte J-5, paiement (EVT-09)', async () => {
+  it('CA-SAN-06, 07, 10, CA-FIN-32 : une facture unique par structure, détaillée par médecin ; contestation ; soumission, validation (EVT-08), alerte J-5, paiement (EVT-09)', async () => {
     const [a1, a2, a3] = [await assure('CONDE'), await assure('LAMAH'), await assure('MARA')];
     await prestation(dr1, a1);
     await prestation(dr2, a2, 0, 'C02');
@@ -106,6 +106,8 @@ describe('Facture mensuelle et paiement (SAN-RG-041 à 045)', () => {
     const s = await transaction(centre.admin.utilisateurId, q => soumettreFacture(q, centre.admin, fm.id));
     expect(s.echeance > T).toBe(true);
     expect(await echeancesProches(getPool())).toHaveLength(0);
+    // CA-FIN-32 : facture soumise non validée (560 000) comptée une seule fois, avec la ligne contestée revenue à examiner
+    expect(Number((await prestationsAProvisionner(getPool(), T)).find(x => x.prestataire_id === centre.id)!.montant)).toBe(720_000);
     await valider(r.gest, s.demandeValidation);
     await valider(r.daf, s.demandeValidation);
     const v = (await getPool().query(`SELECT statut, ecriture_id FROM facture_mensuelle WHERE id = $1`, [fm.id])).rows[0];

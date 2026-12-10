@@ -11,7 +11,7 @@
  * - Scellement par lots chaînés, en différé (FIN-RG-023).
  */
 import { createHash } from 'node:crypto';
-import type { Executant } from '../../db/pool.js';
+import { getPool, type Executant } from '../../db/pool.js';
 import type { Acteur } from '../../noyau/acteur.js';
 import { ErreurMetier, exiger, nonTrouve } from '../../noyau/erreurs.js';
 import { aujourdhui } from '../../noyau/dates.js';
@@ -88,6 +88,9 @@ export async function comptabiliser(q: Executant, acteur: Acteur, ev: Evenement)
   const jour = ev.date ?? aujourdhui();
   const schemas = await schemasEnVigueur(q, ev.codeEvt, jour);
   if (!schemas.length) {
+    // CA-FIN-04 : consigné hors de la transaction (qui sera annulée) pour alerter le chef comptable
+    await getPool().query('INSERT INTO evenement_bloque (code_evt, reference, motif, utilisateur_id) VALUES ($1,$2,$3,$4)',
+      [ev.codeEvt.slice(0, 10), ev.reference.slice(0, 60), 'Aucun schéma comptable actif', acteur.utilisateurId]).catch(() => undefined);
     throw new ErreurMetier('SCHEMA_ABSENT', `Aucun schéma comptable actif pour ${ev.codeEvt} : opération bloquée, le chef comptable doit le paramétrer (FIN-RG-021)`, 422);
   }
   const dc = await dateComptable(q, jour);

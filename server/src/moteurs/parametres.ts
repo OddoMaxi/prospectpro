@@ -54,10 +54,17 @@ export async function booleen(q: Executant, code: string, date?: string): Promis
   return (await valeurParametre(q, code, date)) === 'OUI';
 }
 
+const FIGES_PAR_LA_PREMIERE_ECRITURE = ['FIN_MONNAIE_CODE', 'FIN_MONNAIE_DECIMALES'];
+
 /** Contrôle d'une nouvelle valeur au regard de la règle légale portée (ARC-RG-003). */
 export async function controlerChangement(q: Executant, code: string, nouvelle: string): Promise<Parametre> {
   const p = await charger(q, code);
   controlerValeur(p.type_valeur, nouvelle);
+  // FIN-RG-077, CA-FIN-30 : code et nombre de décimales de la monnaie de tenue figés dès la première écriture
+  if (FIGES_PAR_LA_PREMIERE_ECRITURE.includes(code)) {
+    const e = await q.query('SELECT 1 FROM ecriture LIMIT 1');
+    exiger(!e.rowCount, 'MONNAIE_FIGEE', `Le paramètre ${code} est figé depuis la première écriture comptable (FIN-RG-077)`);
+  }
   if (p.verrouillee) {
     exiger(p.sens_protecteur, 'REGLE_VERROUILLEE', `Le paramètre ${code} porte une règle d'ordre public : il n'est pas modifiable`);
     const n = Number(nouvelle), d = Number(p.valeur_defaut);

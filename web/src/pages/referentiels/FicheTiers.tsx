@@ -28,6 +28,7 @@ export function PageFicheTiers() {
   const tiers = useDonnees<Tiers & { roles: Role[] }>(`/tiers/${id}`);
   const roles = useDonnees<Role[]>(`/tiers/${id}/roles`);
   const [onglet, setOnglet] = useState<Onglet>('IDENTITE');
+  const [fusion, setFusion] = useState(false);
   const { avis, Avis } = useAvis();
   if (tiers.chargement && !tiers.donnees) return <Chargement />;
   if (!tiers.donnees) return <MessageErreur erreur={tiers.erreur} />;
@@ -63,6 +64,7 @@ export function PageFicheTiers() {
             <dt>Statut</dt><dd><Statut valeur={t.statut} /></dd>
           </dl>
           {t.pep && <div style={{ marginTop: 12 }}><Message type="attention">Personne politiquement exposée : vigilance renforcée.</Message></div>}
+          {t.statut === 'ACTIF' && peut('TIERS:MODIFIER') && <div className="boutons"><button className="bouton secondaire" onClick={() => setFusion(true)}>Fusionner cette fiche dans une autre…</button></div>}
         </Carte>
       </div>
       <Avis />

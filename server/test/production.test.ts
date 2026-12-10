@@ -111,7 +111,7 @@ describe('Parcours de souscription (§ 8.3)', () => {
     await expect(transaction(agentU.utilisateurId, q => emettre(q, agentU, o.id))).rejects.toMatchObject({ code: 'DOSSIER_INCOMPLET' });
   });
 
-  it('CA-COM-03, CA-PROD-02, 23 : émission en transaction unique, documents, écritures, preuve d\'acceptation', async () => {
+  it('CA-COM-03, CA-PROD-02, 23, CA-FIN-01 : émission en transaction unique, documents, écritures, preuve d\'acceptation', async () => {
     const s = await personne('DIALLO', '1984-02-02', true);
     const conjoint = await personne('DIALLO-EP', '1988-06-06');
     const { id, tarif } = await dossierPret(agentU, s, { assures: [{ tiersId: s, qualite: 'ASSURE_PRINCIPAL' }], beneficiaires: { mode: 'NOMINATIVE', liste: [{ tiersId: conjoint, quotite: 100, rang: 1 }] } });
@@ -190,7 +190,7 @@ describe('Junior et garanties décès', () => {
 });
 
 describe('Annulation pour erreur (COM-RG-030, 031)', () => {
-  it('CA-COM-06 : après double validation, contre-passations, compte recrédité, commission reprise, numéro jamais réutilisé', async () => {
+  it('CA-COM-06, CA-NUM-07 : après double validation, contre-passations, compte recrédité, commission reprise, numéro jamais réutilisé', async () => {
     const cp = await compteProductionDuBureau(getPool(), bureau);
     const avant = cp.solde;
     const d = await transaction(agentU.utilisateurId, q => proposerAnnulationErreur(q, agentU, police1.policeId, 'Erreur sur la formule'));

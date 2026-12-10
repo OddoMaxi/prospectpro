@@ -109,7 +109,7 @@ export const OPERATIONS: Record<string, string> = {
   FACTURE_COMMISSION: 'Facture de commissions', PAIEMENT_COMMISSION: 'Paiement de commissions', AFFECTATION_COMMISSION: 'Affectation au compte de production',
   ANNULATION_ERREUR: 'Annulation pour erreur', RESTITUTION_COMPTE_PRODUCTION: 'Restitution du compte de production', ECRITURE_MANUELLE: 'Fiche d\'imputation',
   DECLARATION_TAXE: 'Déclaration de taxe', CLOTURE_EXERCICE: 'Clôture d\'exercice', IBNR_ACTUAIRE: 'Sinistres non déclarés (actuaire)', PAIEMENT_PRESTATAIRE: 'Paiement prestataire', PAIEMENT_INDEMNITE: 'Paiement d\'indemnité',
-  PAIEMENT_REMBOURSEMENT_DEPOT: 'Remboursement de versements', PAIEMENT_FOURNISSEUR: 'Paiement fournisseur', PAIEMENT_TAXE: 'Paiement de taxe', PAIEMENT_RIST: 'Paiement de ristourne',
+  PAIEMENT_REMBOURSEMENT_DEPOT: 'Remboursement de versements', PAIEMENT_FOURNISSEUR: 'Paiement fournisseur', FUSION_TIERS: 'Fusion de fiches tiers', PAIEMENT_TAXE: 'Paiement de taxe', PAIEMENT_RIST: 'Paiement de ristourne',
   MOUVEMENT_PORTEFEUILLE: 'Mouvement de portefeuille', AGREMENT_PRESTATAIRE: 'Agrément d\'un prestataire', AGREMENT_PROFESSIONNEL: 'Agrément d\'un professionnel de santé', AVENANT_CORRECTION: 'Avenant de correction', RETRAIT_AYANT_DROIT: 'Retrait d\'un ayant droit (décès)', RESILIATION: 'Résiliation de police',
   DECISION_SINISTRE: 'Décision de sinistre', REEVALUATION_PROVISION: 'Réévaluation d\'une provision de sinistre', REOUVERTURE_SINISTRE: 'Réouverture d\'un dossier de sinistre',
 };

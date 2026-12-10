@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "installer": "tsx src/amorcage/cli.ts",
     "demo": "tsx tools/demo.ts",
-    "jeu-essai": "tsx tools/jeu-essai.ts"
+    "jeu-essai": "tsx tools/jeu-essai.ts",
+    "recette": "tsx tools/recette.ts"
   },
   "dependencies": {
     "argon2": "^0.45.2",

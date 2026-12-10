@@ -1,4 +1,5 @@
 /** Référentiels (CDC chapitre 5) : tiers, rôles, foyers, coordonnées de paiement, fiche de la Compagnie, bureaux. */
+import { proposerFusion } from '../modules/referentiels/fusion.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { getPool } from '../db/pool.js';
@@ -62,6 +63,11 @@ export function routesReferentiels(ctx: ContexteAuth): Router {
   // ---------------------------------------------------------------- Rôles (REF-RG-003, 004, 014)
   r.get('/tiers/:id/roles', droit('TIERS', 'CONSULTER'), async (req, res) => {
     res.json(await rolesDuTiers(getPool(), uuid.parse(req.params.id)));
+  });
+  // REF-RG-002, CA-FIN-12 : fusion de doublons, validée ; soldes transférés par une écriture tracée
+  r.post('/tiers/:id/fusion', droit('TIERS', 'MODIFIER'), async (req, res) => {
+    const d = z.object({ conserveId: uuid, motif: z.string().min(5).max(1000) }).parse(req.body);
+    res.status(201).json(await ecrire(req, q => proposerFusion(q, req.acteur, { ...d, absorbeId: uuid.parse(req.params.id) })));
   });
   r.post('/tiers/:id/roles', droit('TIERS', 'MODIFIER'), async (req, res) => {
     const d = z.object({ role: z.enum(ROLES), dateDebut: date.optional() }).parse(req.body);

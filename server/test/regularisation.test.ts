@@ -91,7 +91,7 @@ describe('Régularisation mensuelle (PROD-RG-033)', () => {
 });
 
 describe('Vie du contrat collectif (PROD-RG-031, 038, 039)', () => {
-  it('exclusion pour non-paiement de la part : mise en demeure au plus tôt J+10, exclusion à partir de 40 jours ; fraude établie par la Compagnie seulement', async () => {
+  it('CA-PROD-16 : exclusion pour non-paiement de la part : mise en demeure au plus tôt J+10, exclusion à partir de 40 jours ; fraude établie par la Compagnie seulement', async () => {
     const L = listeDistincte('+2246226003');
     const k = await contratCollectif(c, gest, p, L.liste);
     const ad = (await getPool().query(`SELECT ad.id FROM adhesion ad JOIN tiers t ON t.id = ad.tiers_id WHERE ad.police_id = $1 AND t.nom = $2`, [k.policeId, L.autre])).rows[0].id;

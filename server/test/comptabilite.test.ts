@@ -93,8 +93,10 @@ describe('Moteur d\'écritures (FIN-RG-020 à 026)', () => {
     expect(e.find(x => x.journal === 'EMI')!.numero).toBe(`EMI${ANNEE}00000002`);
   });
 
-  it('FIN-RG-021 : schéma absent, compte non déterminé ou pièce déséquilibrée bloquent l\'événement', async () => {
+  it('CA-FIN-04, FIN-RG-021 : schéma absent, compte non déterminé ou pièce déséquilibrée bloquent l\'événement', async () => {
     await expect(transaction(admin.utilisateurId, q => comptabiliser(q, admin, { ...evenement('X'), codeEvt: 'EVT-99' }))).rejects.toMatchObject({ code: 'SCHEMA_ABSENT' });
+    // L'événement bloqué reste consigné (hors de la transaction annulée) pour l'alerte du chef comptable
+    expect((await getPool().query(`SELECT code_evt, resolu_le FROM evenement_bloque WHERE code_evt = 'EVT-99'`)).rows).toEqual([{ code_evt: 'EVT-99', resolu_le: null }]);
     const sansClient = evenement('X');
     delete sansClient.comptes!.CLIENT;
     await expect(transaction(admin.utilisateurId, q => comptabiliser(q, admin, sansClient))).rejects.toMatchObject({ code: 'REGLE_NON_RESOLUE' });
@@ -106,7 +108,7 @@ describe('Moteur d\'écritures (FIN-RG-020 à 026)', () => {
     expect(e.find(x => x.journal === 'EMI')!.numero).toBe(`EMI${ANNEE}00000003`);
   });
 
-  it('la base refuse les écritures irrégulières et toute modification (FIN-RG-002, 003, 024, 074)', async () => {
+  it('CA-FIN-02, 07 : la base refuse les écritures irrégulières et toute modification (FIN-RG-002, 003, 024, 074)', async () => {
     const l = (await getPool().query(`SELECT l.id, l.ecriture_id FROM ligne_ecriture l LIMIT 1`)).rows[0];
     await expect(getPool().query('UPDATE ligne_ecriture SET debit = debit + 1 WHERE id = $1', [l.id])).rejects.toThrow(/inaltérable/);
     await expect(getPool().query(`UPDATE ecriture SET libelle = 'x' WHERE id = $1`, [l.ecriture_id])).rejects.toThrow(/inaltérable/);
@@ -122,7 +124,7 @@ describe('Moteur d\'écritures (FIN-RG-020 à 026)', () => {
     await expect(inserer([[await compte('412'), production.auxiliaireId, 100, 0], [await compte('7511'), null, 0, 100]])).rejects.toThrow(/n'appartient pas/);
   });
 
-  it('FIN-RG-112 : contre-passation liée à la pièce d\'origine, une seule fois', async () => {
+  it('CA-FIN-02, 18, FIN-RG-112 : contre-passation liée à la pièce d\'origine, une seule fois', async () => {
     const e = await transaction(admin.utilisateurId, q => comptabiliser(q, admin, evenement('Q4')));
     const emi = e.find(x => x.journal === 'EMI')!;
     const avant = await balanceGenerale(getPool(), `${ANNEE}-01-01`, `${ANNEE}-12-31`);

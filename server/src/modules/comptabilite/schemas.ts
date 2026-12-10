@@ -16,6 +16,8 @@ export const OPERATION_SCHEMA = 'SCHEMA_COMPTABLE';
 
 /** Règles de détermination connues des modules métier (aucun numéro de compte dans le code métier). */
 export const REGLES = {
+  DEBIT: 'Comptes débités désignés par l\'opération (transfert de soldes, fusion de doublons)',
+  CREDIT: 'Comptes crédités désignés par l\'opération (transfert de soldes, fusion de doublons)',
   CLIENT: 'Auxiliaire du souscripteur (collectif des assurés)',
   COMPTE_PRODUCTION: 'Compte de production du bureau émetteur',
   COMMISSIONS_A_PAYER: 'Auxiliaire de l\'intermédiaire ou de l\'apporteur (commissions à payer)',

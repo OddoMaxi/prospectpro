@@ -1,4 +1,5 @@
 /** Moteurs communs exposés : documents et preuves, réclamations, motifs de blocage, supervision des événements et traitements. */
+import { controlesIntegrite } from '../modules/pilotage/controles.js';
 import { echeancesProches } from '../modules/sante/factures.js';
 import express, { Router, type Request } from 'express';
 import { z } from 'zod';
@@ -105,6 +106,13 @@ export function routesSocle(): Router {
     if (droits.has('FACTURE_PRESTATAIRE:CONSULTER')) {
       const e = await echeancesProches(getPool());
       if (e.length) alertes.push({ type: 'ALERTE', message: `${e.length} facture(s) de prestataires à payer avant le ${e[0]!.echeance_paiement.split('-').reverse().join('/')} (délai de 30 jours)`, lien: '/sante/factures' });
+    }
+    // CA-FIN-04 : événements bloqués faute de schéma comptable, jusqu'à ce qu'un schéma soit actif pour leur code
+    if (droits.has('PLAN_COMPTES:PARAMETRER')) {
+      await getPool().query(`UPDATE evenement_bloque b SET resolu_le = now() WHERE resolu_le IS NULL
+                               AND EXISTS (SELECT 1 FROM schema_comptable s WHERE s.code_evt = b.code_evt AND s.actif AND s.supprime_le IS NULL)`);
+      const b = (await getPool().query<{ n: number; codes: string }>(`SELECT count(*)::int n, string_agg(DISTINCT code_evt, ', ') codes FROM evenement_bloque WHERE resolu_le IS NULL`)).rows[0]!;
+      if (b.n) alertes.push({ type: 'ALERTE', message: `${b.n} opération(s) bloquée(s) faute de schéma comptable (${b.codes}) : paramétrer le schéma`, lien: '/comptabilite/schemas' });
     }
     if (droits.has('AUDIT:CONSULTER')) {
       const n = (await distributionsEnAnomalie()).length;
@@ -261,6 +269,8 @@ export function routesSocle(): Router {
   });
 
   // ---------------------------------------------------------------- Exploitation : événements et traitements planifiés
+  // Sous-lot 5.6 : contrôles d'intégrité (lecture seule)
+  r.get('/exploitation/controles', droit('AUDIT', 'CONSULTER'), async (_req, res) => { res.json(await controlesIntegrite(getPool())); });
   r.get('/exploitation/evenements/anomalies', droit('AUDIT', 'CONSULTER'), async (_req, res) => { res.json(await distributionsEnAnomalie()); });
   r.post('/exploitation/evenements/:id/relance', droit('AUDIT', 'CONSULTER'), async (req, res) => {
     await relancer(uuid.parse(req.params.id));
