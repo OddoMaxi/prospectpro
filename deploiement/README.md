@@ -26,3 +26,7 @@ La recette est servie en HTTP sur le port 8080, avec des données fictives seule
 
 - Tant qu'aucun fournisseur SMS n'est branché, les SMS (codes à usage unique compris) s'affichent sur `/sms-de-test`, protégé par le code `RECETTE_CODE_SMS` de `.env.recette`. Le serveur refuse cet écran en production.
 - Recharger le jeu d'essai (comptes de tous les profils, polices, sinistres, factures…) : `bash deploiement/jeu-essai-recette.sh --confirmer` dans le dossier de la recette. La base de recette est vidée ; mot de passe de tous les comptes : `Motdepasse#2026`.
+
+## Clé de déploiement de la recette
+
+La clé SSH utilisée par GitHub Actions est enregistrée sur le VPS avec une commande forcée (`deploiement/ssh-recette.sh`) : elle ne peut que mettre à jour la recette (`/opt/prospectpro-recette`). Le secret `VPS_DOSSIER_PRODUCTION` n'est pas renseigné : aucun déploiement automatique de la production.
