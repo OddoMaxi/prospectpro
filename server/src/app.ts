@@ -1,4 +1,6 @@
 /** Application HTTP du serveur cible. */
+import { timingSafeEqual } from 'node:crypto';
+import { messagesSimules } from './moteurs/notifications.js';
 import { routesConformite } from './http/routes-conformite.js';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -58,7 +60,18 @@ export function creerApplication(config: Config) {
   });
   app.use(contexte);
 
-  app.get('/api/sante', (_req, res) => { res.json({ statut: 'ok', version: '3.0.0-lot1' }); });
+  app.get('/api/sante', (_req, res) => { res.json({ statut: 'ok', version: '3.0.0-lot1', environnement: config.NODE_ENV }); });
+  // Recette : SMS simulés (codes à usage unique compris), protégés par un code d'accès ; inexistant en production
+  app.get('/api/recette/sms', (req, res) => {
+    const l = config.NODE_ENV === 'production' ? null : messagesSimules();
+    if (!l) { res.status(404).json({ code: 'NON_TROUVE', message: 'Indisponible' }); return; }
+    const code = String(req.headers['x-code-recette'] ?? '');
+    if (config.RECETTE_CODE_SMS && !(code.length === config.RECETTE_CODE_SMS.length && timingSafeEqual(Buffer.from(code), Buffer.from(config.RECETTE_CODE_SMS)))) {
+      res.status(401).json({ code: 'CODE_RECETTE', message: 'Code d\'accès de la recette incorrect' }); return;
+    }
+    const tel = String(req.query.telephone ?? '').replace(/\s/g, '');
+    res.json(l.filter(m => !tel || m.adresse.replace(/\s/g, '').includes(tel)).slice(0, 200));
+  });
   app.use('/api/auth', routesAuth(ctx));
   app.use('/api', routesPubliques());
   app.use('/api', routesEnLignePubliques(ctx, config));

@@ -4,13 +4,13 @@
  * Recrée la base de développement (DATABASE_URL), l'installe avec les paramètres à jour, puis crée un jeu de données
  * pour essayer les écrans : utilisateurs de chaque département, catalogue, agent général agréé, bureau et compte de
  * production approvisionné, polices émises, approvisionnement à confirmer, facture de commissions, fiche d'imputation.
- * Refuse de s'exécuter en production ou sur une base dont le nom ne contient pas « dev ».
+ * Refuse de s'exécuter en production ou sur une base dont le nom ne contient ni « dev » ni « recette ».
  */
 import 'dotenv/config';
 import { resolve } from 'node:path';
 
 const url = process.env.DATABASE_URL ?? '';
-if (process.env.NODE_ENV === 'production' || !/dev/.test(url.split('/').pop() ?? '')) throw new Error(`Refusé : base « ${url.split('/').pop()} » (seule une base de développement est autorisée)`);
+if (process.env.NODE_ENV === 'production' || !/dev|recette/.test(url.split('/').pop() ?? '')) throw new Error(`Refusé : base « ${url.split('/').pop()} » (seule une base de développement ou de recette est autorisée)`);
 if (!process.argv.includes('--confirmer')) throw new Error('La base de développement sera VIDÉE : relancer avec --confirmer');
 process.env.BASE_JEU_ESSAI = url;
 process.env.STOCKAGE_JEU_ESSAI = resolve(process.env.STOCKAGE_DIR ?? './stockage');

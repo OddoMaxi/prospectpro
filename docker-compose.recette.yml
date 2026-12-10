@@ -7,13 +7,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: prospectpro
+      POSTGRES_DB: prospectpro_recette
       POSTGRES_USER: prospectpro
       POSTGRES_PASSWORD: ${RECETTE_DB_PASSWORD:?RECETTE_DB_PASSWORD manquant dans .env.recette}
     volumes:
       - base:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U prospectpro -d prospectpro"]
+      test: ["CMD-SHELL", "pg_isready -U prospectpro -d prospectpro_recette"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -25,10 +25,11 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: recette
-      DATABASE_URL: postgresql://prospectpro:${RECETTE_DB_PASSWORD}@db:5432/prospectpro
+      DATABASE_URL: postgresql://prospectpro:${RECETTE_DB_PASSWORD}@db:5432/prospectpro_recette
       JWT_SECRET: ${RECETTE_JWT_SECRET:?RECETTE_JWT_SECRET manquant dans .env.recette}
       CLE_MAITRESSE_LOCALE: ${RECETTE_CLE_MAITRESSE:?RECETTE_CLE_MAITRESSE manquant dans .env.recette}
       SECOND_FACTEUR_DISPENSE: ${RECETTE_SECOND_FACTEUR_DISPENSE:-}
+      RECETTE_CODE_SMS: ${RECETTE_CODE_SMS:?RECETTE_CODE_SMS manquant dans .env.recette}
       ADMIN_IDENTIFIANT: ${ADMIN_IDENTIFIANT:-admin}
       ADMIN_NOM: ${ADMIN_NOM:-ADMINISTRATEUR}
       ADMIN_PRENOMS: ${ADMIN_PRENOMS:-Recette}

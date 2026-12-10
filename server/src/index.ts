@@ -3,7 +3,7 @@ import 'dotenv/config';
 import { chargerConfig } from './config.js';
 import { initialiserPool } from './db/pool.js';
 import { migrer } from './db/migrer.js';
-import { brancherAdaptateur, Simulateur } from './moteurs/notifications.js';
+import { brancherAdaptateur, exposerSimulateur, Simulateur } from './moteurs/notifications.js';
 import { creerApplication } from './app.js';
 import { demarrerOrdonnanceur } from './ordonnanceur.js';
 
@@ -15,6 +15,7 @@ if (appliquees.length) console.log(`Migrations appliquées : ${appliquees.join('
 // Lot 1 : simulateurs. Les adaptateurs des fournisseurs (SMS, WhatsApp…) sont branchés à la signature des contrats (risque R01).
 if (config.NODE_ENV === 'production') throw new Error('Aucun adaptateur SMS de production branché : démarrage en production refusé');
 const sms = new Simulateur();
+exposerSimulateur(sms);
 brancherAdaptateur('SMS', { envoyer: async (a, t) => { console.log(`[SMS simulé] ${a} : ${t}`); return sms.envoyer(a, t); } });
 
 if (config.SECOND_FACTEUR_DISPENSE.length) {

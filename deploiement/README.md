@@ -21,3 +21,8 @@ Sur le VPS :
 Dans GitHub (Settings › Secrets and variables › Actions), renseigner `VPS_HOTE`, `VPS_UTILISATEUR`, `VPS_CLE_SSH` (clé privée de déploiement), `VPS_EMPREINTE_HOTE` (sortie de `ssh-keyscan <hôte>`), `VPS_DOSSIER_PRODUCTION` et `VPS_DOSSIER_RECETTE`.
 
 La recette est servie en HTTP sur le port 8080, avec des données fictives seulement. Un sous-domaine en HTTPS (par exemple `recette.cgsassurances.com`) est à prévoir avant toute donnée réelle.
+
+## Recette : SMS de test et jeu d'essai
+
+- Tant qu'aucun fournisseur SMS n'est branché, les SMS (codes à usage unique compris) s'affichent sur `/sms-de-test`, protégé par le code `RECETTE_CODE_SMS` de `.env.recette`. Le serveur refuse cet écran en production.
+- Recharger le jeu d'essai (comptes de tous les profils, polices, sinistres, factures…) : `bash deploiement/jeu-essai-recette.sh --confirmer` dans le dossier de la recette. La base de recette est vidée ; mot de passe de tous les comptes : `Motdepasse#2026`.

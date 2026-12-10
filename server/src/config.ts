@@ -32,6 +32,8 @@ const schema = z.object({
   PAIEMENT_OPERATEUR_SECRET: z.string().min(16).optional(),
   /** Secret partagé avec la passerelle SMS / USSD : signature HMAC-SHA256 des messages reçus (mode dégradé, annuaire). */
   SMS_PASSERELLE_SECRET: z.string().min(16).optional(),
+  /** Recette : code d'accès de l'écran « SMS de test » (messages simulés, dont les codes à usage unique). Sans effet en production. */
+  RECETTE_CODE_SMS: z.string().min(6).optional(),
   SECOND_FACTEUR_DISPENSE: z.string().default('').transform(v => v.split(',').map(x => x.trim().toLowerCase()).filter(Boolean)),
 });
 

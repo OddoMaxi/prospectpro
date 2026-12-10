@@ -1,4 +1,5 @@
 /** Routes du back-office ; toute page hors connexion exige une session ouverte. */
+import { PageSmsDeTest } from './pages/SmsDeTest';
 import { PageCollectifs, PageFicheCollectif } from './pages/production/Collectifs';
 import { PageAnnuaire } from './enligne/Annuaire';
 import { PageCorbeilleSinistres, PageDeclarationSinistre, PageFicheSinistre } from './pages/sinistres/Sinistres';
@@ -64,6 +65,7 @@ export function App() {
       <Route path="/verification/carte/:jeton" element={<PageVerificationCarte />} />
       <Route path="/souscrire" element={<SouscriptionEnLigne />} />
       <Route path="/annuaire" element={<PageAnnuaire />} />
+      <Route path="/sms-de-test" element={<PageSmsDeTest />} />
       <Route path="/agent/*" element={moi ? <ApplicationAgent /> : <Navigate to="/connexion" replace state={{ depuis: lieu.pathname }} />} />
       <Route path="/prestataire/*" element={moi ? <PortailPrestataire /> : <Navigate to="/connexion" replace state={{ depuis: lieu.pathname }} />} />
       <Route element={moi ? <Coquille /> : <Navigate to="/connexion" replace state={{ depuis: lieu.pathname }} />}>

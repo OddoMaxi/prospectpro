@@ -10,6 +10,8 @@ type Etape = 'IDENTIFIANTS' | 'CODE' | 'ENROLEMENT' | 'CODES_SECOURS';
 interface Reponse { jeton: string; etape: 'SECOND_FACTEUR' | 'ENROLEMENT_TOTP' | 'OUVERTE'; methode?: string; codesSecours?: string[] }
 
 export function Connexion() {
+  const [environnement, setEnvironnement] = useState<string | null>(null);
+  useEffect(() => { void fetch('/api/sante').then(r => r.json()).then((x: { environnement?: string }) => setEnvironnement(x.environnement ?? null)).catch(() => undefined); }, []);
   const { moi, ouvrir } = useSession();
   const aller = useNavigate();
   const [etape, setEtape] = useState<Etape>('IDENTIFIANTS');
@@ -98,6 +100,7 @@ export function Connexion() {
             <button className="bouton" disabled={enCours}>{etape === 'CODES_SECOURS' ? 'J\'ai noté mes codes' : etape === 'IDENTIFIANTS' ? 'Se connecter' : 'Valider'}</button>
             {etape !== 'IDENTIFIANTS' && etape !== 'CODES_SECOURS' && <button type="button" className="lien" onClick={() => setEtape('IDENTIFIANTS')}>Recommencer</button>}
           </div>
+          {environnement && environnement !== 'production' && <p style={{ marginTop: 12 }}><a href="/sms-de-test" target="_blank" rel="noreferrer">SMS de test (codes reçus par SMS, recette uniquement)</a></p>}
           {etape === 'IDENTIFIANTS' && <div style={{ marginTop: 18 }}><Message type="attention">Après plusieurs échecs (paramètre), votre compte est bloqué. Contactez votre administrateur.</Message></div>}
         </form>
       </div>

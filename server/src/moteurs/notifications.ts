@@ -26,6 +26,11 @@ export class Simulateur implements Adaptateur {
   }
 }
 
+/** Recette : simulateur SMS consultable depuis l'écran « SMS de test » (jamais en production, où aucun simulateur n'est branché). */
+let simulateurExpose: Simulateur | null = null;
+export function exposerSimulateur(s: Simulateur) { simulateurExpose = s; }
+export const messagesSimules = () => simulateurExpose ? [...simulateurExpose.envoyes].reverse() : null;
+
 const adaptateurs = new Map<Canal, Adaptateur>();
 
 export function brancherAdaptateur(canal: Canal, a: Adaptateur): void {
